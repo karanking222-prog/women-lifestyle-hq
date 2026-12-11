@@ -1,118 +1,3 @@
-import json
-import os
-import re
-import urllib.error
-import urllib.parse
-import urllib.request
-
-BANNED = [
-    "delve",
-    "elevate",
-    "game-changer",
-    "unlock",
-    "testament",
-    "in today's fast-paced world",
-]
-
-PROMPT = (
-    "Pick 1 Indian women's everyday shopping sub-niche and 3 product types "
-    "usually found under Rs 999. Use warm Indian English (cotton breathability, "
-    "wash care, return checks). Never invent brand names, star ratings, or "
-    "exact prices. Avoid banned buzzwords. Return JSON only with keys: "
-    "niche, headline, items (list of 3 objects with keyword, why, caveat), "
-    "planner_idea."
-)
-
-UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"
-
-def join_url(host, path):
-    slash = chr(47)
-    return "https:" + slash + slash + host + slash + path
-
-def call_gemini(api_key):
-    host = "generativelanguage" + chr(46) + "googleapis" + chr(46) + "com"
-    url = join_url(
-        host,
-        f"v1beta/models/gemini-2.5-flash:generateContent?key={api_key}",
-    )
-    body = json.dumps({"contents": [{"parts": [{"text": PROMPT}]}]}).encode()
-    req = urllib.request.Request(
-        url,
-        data=body,
-        headers={"Content-Type": "application/json", "User-Agent": UA},
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        data = json.loads(resp.read().decode())
-    return data["candidates"][0]["content"]["parts"][0]["text"]
-
-def call_groq(api_key):
-    host = "api" + chr(46) + "groq" + chr(46) + "com"
-    url = join_url(host, "openai/v1/chat/completions")
-    body = json.dumps(
-        {
-            "model": "llama-3.1-8b-instant",
-            "messages": [{"role": "user", "content": PROMPT}],
-        }
-    ).encode()
-    req = urllib.request.Request(
-        url,
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
-            "User-Agent": UA,
-        },
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        data = json.loads(resp.read().decode())
-    return data["choices"][0]["message"]["content"]
-
-def extract_json(raw):
-    cleaned = re.sub(r"^```(?:json)?|```$", "", raw.strip(), flags=re.M).strip()
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start != -1 and end != -1:
-        cleaned = cleaned[start : end + 1]
-    return json.loads(cleaned)
-
-def scrub(text):
-    out = text
-    for word in BANNED:
-        out = re.sub(re.escape(word), "", out, flags=re.I)
-    return re.sub(r"\s{2,}", " ", out).strip()
-
-def amazon_search_url(keyword, tag):
-    short_kw = " ".join(keyword.split()[:4])
-    q = urllib.parse.quote_plus(short_kw)
-    host = "www" + chr(46) + "amazon" + chr(46) + "in"
-    return join_url(host, f"s?k={q}&tag={tag}")
-
-def send_telegram(token, chat_id, text):
-    host = "api" + chr(46) + "telegram" + chr(46) + "org"
-    me_url = join_url(host, f"bot{token}/getMe")
-    me_req = urllib.request.Request(me_url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(me_req, timeout=20) as resp:
-        me = json.loads(resp.read().decode()).get("result", {})
-
-    url = join_url(host, f"bot{token}/sendMessage")
-    body = json.dumps({"chat_id": chat_id, "text": text}).encode()
-    req = urllib.request.Request(
-        url,
-        data=body,
-        headers={"Content-Type": "application/json", "User-Agent": UA},
-    )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        res = json.loads(resp.read().decode()).get("result", {})
-
-    chat = res.get("chat", {})
-    print(
-        "DELIVERED",
-        "bot=@" + str(me.get("username")),
-        "chat_type=" + str(chat.get("type")),
-        "msg_id=" + str(res.get("message_id")),
-        flush=True,
-    )
-
 def main():
     raw = None
     used = "Gemini"
@@ -124,14 +9,16 @@ def main():
             raw = call_gemini(gemini_key)
         except urllib.error.HTTPError as exc:
             print("GEMINI_HTTP", exc.code, flush=True)
-            raw = None
         except Exception as exc:
             print("GEMINI_ERR", type(exc).__name__, flush=True)
-            raw = None
 
     if not raw and groq_key:
         used = "Groq failover"
-        raw = call_groq(groq_key)
+        try:
+            raw = call_groq(groq_key)
+        except urllib.error.HTTPError as exc:
+            print("GROQ_HTTP", exc.code, flush=True)
+            raise
 
     if not raw:
         raise RuntimeError("Set GEMINI_API_KEY or GROQ_API_KEY in GitHub Secrets.")
@@ -160,11 +47,12 @@ def main():
         ]
     )
 
-    send_telegram(
-        os.environ["TG_BOT_TOKEN"].strip(),
-        os.environ["TG_CHAT_ID"].strip(),
-        "\n".join(lines),
-    )
-
-if __name__ == "__main__":
-    main()
+    try:
+        send_telegram(
+            os.environ["TG_BOT_TOKEN"].strip(),
+            os.environ["TG_CHAT_ID"].strip(),
+            "\n".join(lines),
+        )
+    except urllib.error.HTTPError as exc:
+        print("TELEGRAM_HTTP", exc.code, flush=True)
+        raise
