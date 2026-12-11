@@ -18,9 +18,9 @@ PROMPT = (
     "Pick 1 Indian women's everyday shopping sub-niche and 3 product types "
     "usually found under Rs 999. Use warm Indian English (cotton breathability, "
     "wash care, return checks). Never invent brand names, star ratings, or "
-    "exact prices. Avoid banned buzzwords. Return JSON only with keys: "
-    "niche, headline, items (list of 3 objects with keyword, why, caveat), "
-    "planner_idea."
+    "exact prices. Avoid banned buzzwords. Keep each field under 18 words. "
+    "Return JSON only with keys: niche, headline, items (list of 3 objects "
+    "with keyword, why, caveat), planner_idea."
 )
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"
@@ -31,7 +31,16 @@ def join_url(host, path):
 
 def call_gemini(api_key):
     host = "generativelanguage" + chr(46) + "googleapis" + chr(46) + "com"
-    body = json.dumps({"contents": [{"parts": [{"text": PROMPT}]}]}).encode()
+    body = json.dumps(
+        {
+            "contents": [{"parts": [{"text": PROMPT}]}],
+            "generationConfig": {
+                "responseMimeType": "application/json",
+                "maxOutputTokens": 1200,
+                "temperature": 0.6,
+            },
+        }
+    ).encode()
     models = (
         "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
@@ -71,6 +80,8 @@ def call_groq(api_key):
             {
                 "model": model,
                 "messages": [{"role": "user", "content": PROMPT}],
+                "response_format": {"type": "json_object"},
+                "max_tokens": 1200,
             }
         ).encode()
         req = urllib.request.Request(
@@ -138,32 +149,28 @@ def send_telegram(token, chat_id, text):
         flush=True,
     )
 
-def main():
-    raw = None
-    used = "Gemini"
-    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
-
+def get_draft(gemini_key, groq_key):
     if gemini_key:
         try:
-            raw = call_gemini(gemini_key)
+            return extract_json(call_gemini(gemini_key)), "Gemini"
         except urllib.error.HTTPError as exc:
             print("GEMINI_HTTP", exc.code, flush=True)
         except Exception as exc:
-            print("GEMINI_ERR", type(exc).__name__, flush=True)
+            print("GEMINI_PARSE_OR_ERR", type(exc).__name__, flush=True)
 
-    if not raw and groq_key:
-        used = "Groq failover"
+    if groq_key:
         try:
-            raw = call_groq(groq_key)
+            return extract_json(call_groq(groq_key)), "Groq failover"
         except urllib.error.HTTPError as exc:
             print("GROQ_HTTP", exc.code, flush=True)
             raise
 
-    if not raw:
-        raise RuntimeError("Set GEMINI_API_KEY or GROQ_API_KEY in GitHub Secrets.")
+    raise RuntimeError("Set GEMINI_API_KEY or GROQ_API_KEY in GitHub Secrets.")
 
-    draft = extract_json(raw)
+def main():
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    draft, used = get_draft(gemini_key, groq_key)
     tag = os.environ.get("AMAZON_TAG", "yourtag-21").strip() or "yourtag-21"
 
     lines = [
