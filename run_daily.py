@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -22,6 +23,8 @@ PROMPT = (
     "planner_idea."
 )
 
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"
+
 def join_url(host, path):
     slash = chr(47)
     return "https:" + slash + slash + host + slash + path
@@ -34,7 +37,9 @@ def call_gemini(api_key):
     )
     body = json.dumps({"contents": [{"parts": [{"text": PROMPT}]}]}).encode()
     req = urllib.request.Request(
-        url, data=body, headers={"Content-Type": "application/json"}
+        url,
+        data=body,
+        headers={"Content-Type": "application/json", "User-Agent": UA},
     )
     with urllib.request.urlopen(req, timeout=30) as resp:
         data = json.loads(resp.read().decode())
@@ -55,6 +60,7 @@ def call_groq(api_key):
         headers={
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}",
+            "User-Agent": UA,
         },
     )
     with urllib.request.urlopen(req, timeout=30) as resp:
@@ -84,13 +90,16 @@ def amazon_search_url(keyword, tag):
 def send_telegram(token, chat_id, text):
     host = "api" + chr(46) + "telegram" + chr(46) + "org"
     me_url = join_url(host, f"bot{token}/getMe")
-    with urllib.request.urlopen(me_url, timeout=20) as resp:
+    me_req = urllib.request.Request(me_url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(me_req, timeout=20) as resp:
         me = json.loads(resp.read().decode()).get("result", {})
 
     url = join_url(host, f"bot{token}/sendMessage")
     body = json.dumps({"chat_id": chat_id, "text": text}).encode()
     req = urllib.request.Request(
-        url, data=body, headers={"Content-Type": "application/json"}
+        url,
+        data=body,
+        headers={"Content-Type": "application/json", "User-Agent": UA},
     )
     with urllib.request.urlopen(req, timeout=20) as resp:
         res = json.loads(resp.read().decode()).get("result", {})
@@ -113,6 +122,9 @@ def main():
     if gemini_key:
         try:
             raw = call_gemini(gemini_key)
+        except urllib.error.HTTPError as exc:
+            print("GEMINI_HTTP", exc.code, flush=True)
+            raw = None
         except Exception as exc:
             print("GEMINI_ERR", type(exc).__name__, flush=True)
             raw = None
