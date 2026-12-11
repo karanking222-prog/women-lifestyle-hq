@@ -56,3 +56,6 @@ def main():
     except urllib.error.HTTPError as exc:
         print("TELEGRAM_HTTP", exc.code, flush=True)
         raise
+
+if __name__ == "__main__":
+    main()
