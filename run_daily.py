@@ -123,13 +123,7 @@ def amazon_search_url(keyword, tag):
     host = "www" + chr(46) + "amazon" + chr(46) + "in"
     return join_url(host, f"s?k={q}&tag={tag}")
 
-def send_telegram(token, chat_id, text):
-    host = "api" + chr(46) + "telegram" + chr(46) + "org"
-    me_url = join_url(host, f"bot{token}/getMe")
-    me_req = urllib.request.Request(me_url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(me_req, timeout=20) as resp:
-        me = json.loads(resp.read().decode()).get("result", {})
-
+def post_tg(host, token, chat_id, text):
     url = join_url(host, f"bot{token}/sendMessage")
     body = json.dumps({"chat_id": chat_id, "text": text}).encode()
     req = urllib.request.Request(
@@ -138,7 +132,39 @@ def send_telegram(token, chat_id, text):
         headers={"Content-Type": "application/json", "User-Agent": UA},
     )
     with urllib.request.urlopen(req, timeout=20) as resp:
-        res = json.loads(resp.read().decode()).get("result", {})
+        return json.loads(resp.read().decode()).get("result", {})
+
+def find_chat_id_from_updates(host, token):
+    url = join_url(host, f"bot{token}/getUpdates")
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        updates = json.loads(resp.read().decode()).get("result", [])
+    for upd in reversed(updates):
+        msg = upd.get("message") or upd.get("edited_message") or {}
+        cid = msg.get("chat", {}).get("id")
+        if cid is not None:
+            return str(cid)
+    return None
+
+def send_telegram(token, chat_id, text):
+    host = "api" + chr(46) + "telegram" + chr(46) + "org"
+    me_url = join_url(host, f"bot{token}/getMe")
+    me_req = urllib.request.Request(me_url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(me_req, timeout=20) as resp:
+        me = json.loads(resp.read().decode()).get("result", {})
+
+    used_id = chat_id
+    try:
+        res = post_tg(host, token, used_id, text)
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", "ignore")
+        print("TG_FIRST_ERR", exc.code, err_body, flush=True)
+        detected = find_chat_id_from_updates(host, token)
+        if not detected:
+            raise
+        used_id = detected
+        print("AUTO_CHAT_ID", used_id, flush=True)
+        res = post_tg(host, token, used_id, text)
 
     chat = res.get("chat", {})
     print(
