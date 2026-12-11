@@ -20,4 +20,6 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           AMAZON_TAG: ${{ secrets.AMAZON_TAG }}
+          CONTROL_CSV_URL: ${{ secrets.CONTROL_CSV_URL }}
+          LOGS_CSV_URL: ${{ secrets.LOGS_CSV_URL }}
         run: python run_daily.py
