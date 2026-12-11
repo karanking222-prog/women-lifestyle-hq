@@ -1,3 +1,6 @@
+import csv
+import datetime
+import io
 import json
 import os
 import re
@@ -14,26 +17,73 @@ BANNED = [
     "in today's fast-paced world",
 ]
 
-PROMPT = (
-    "Pick 1 Indian women's everyday shopping sub-niche and 3 product types "
-    "usually found under Rs 999. Use warm Indian English (cotton breathability, "
-    "wash care, return checks). Never invent brand names, star ratings, or "
-    "exact prices. Avoid banned buzzwords. Keep each field under 18 words. "
-    "Return JSON only with keys: niche, headline, items (list of 3 objects "
-    "with keyword, why, caveat), planner_idea."
-)
-
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"
 
 def join_url(host, path):
     slash = chr(47)
     return "https:" + slash + slash + host + slash + path
 
-def call_gemini(api_key):
+def fetch_csv_rows(url):
+    if not url:
+        return []
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        text = resp.read().decode("utf-8-sig", "ignore")
+    return list(csv.DictReader(io.StringIO(text)))
+
+def load_sheet_state():
+    control_rows = fetch_csv_rows(os.environ.get("CONTROL_CSV_URL", "").strip())
+    log_rows = fetch_csv_rows(os.environ.get("LOGS_CSV_URL", "").strip())
+
+    status = "COMPANY_RUNNING"
+    tag = os.environ.get("AMAZON_TAG", "yourtag-21").strip() or "yourtag-21"
+    if control_rows:
+        row = {k.strip().lower(): (v or "").strip() for k, v in control_rows[0].items() if k}
+        if row.get("status"):
+            status = row["status"].upper()
+        if row.get("amazon_tag"):
+            tag = row["amazon_tag"]
+
+    cutoff = datetime.date.today() - datetime.timedelta(days=30)
+    blocked = []
+    for raw_row in log_rows:
+        row = {k.strip().lower(): (v or "").strip() for k, v in raw_row.items() if k}
+        dt_str = row.get("date", "")[:10]
+        try:
+            row_dt = datetime.date.fromisoformat(dt_str)
+        except ValueError:
+            row_dt = datetime.date.today()
+        if row_dt < cutoff:
+            continue
+        if row.get("headline"):
+            blocked.append(row["headline"])
+        for kw in row.get("keywords_csv", "").split(","):
+            if kw.strip():
+                blocked.append(kw.strip())
+
+    seen = []
+    for item in blocked:
+        if item.lower() not in {x.lower() for x in seen}:
+            seen.append(item)
+    return status, tag, seen[:30]
+
+def build_prompt(blocked):
+    avoid = "; ".join(blocked) if blocked else "none yet"
+    return (
+        "Pick 1 Indian women's everyday shopping sub-niche and 3 product types "
+        "usually found under Rs 999. Use warm Indian English (cotton breathability, "
+        "wash care, return checks). Never invent brand names, star ratings, or "
+        "exact prices. Avoid banned buzzwords. Do NOT repeat these recent topics or "
+        f"keywords: {avoid}. Keep each field under 18 words. Return JSON only with "
+        "keys: niche, headline, items (list of 3 objects with keyword, why, caveat), "
+        "planner_idea."
+    )
+
+def call_gemini(api_key, prompt):
     host = "generativelanguage" + chr(46) + "googleapis" + chr(46) + "com"
     body = json.dumps(
         {
-            "contents": [{"parts": [{"text": PROMPT}]}],
+            "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
                 "responseMimeType": "application/json",
                 "maxOutputTokens": 1200,
@@ -65,7 +115,7 @@ def call_gemini(api_key):
                 raise
     raise last_err
 
-def call_groq(api_key):
+def call_groq(api_key, prompt):
     host = "api" + chr(46) + "groq" + chr(46) + "com"
     url = join_url(host, "openai/v1/chat/completions")
     models = (
@@ -79,7 +129,7 @@ def call_groq(api_key):
         body = json.dumps(
             {
                 "model": model,
-                "messages": [{"role": "user", "content": PROMPT}],
+                "messages": [{"role": "user", "content": prompt}],
                 "response_format": {"type": "json_object"},
                 "max_tokens": 1200,
             }
@@ -123,7 +173,8 @@ def amazon_search_url(keyword, tag):
     host = "www" + chr(46) + "amazon" + chr(46) + "in"
     return join_url(host, f"s?k={q}&tag={tag}")
 
-def post_tg(host, token, chat_id, text):
+def send_telegram(token, chat_id, text):
+    host = "api" + chr(46) + "telegram" + chr(46) + "org"
     url = join_url(host, f"bot{token}/sendMessage")
     body = json.dumps({"chat_id": chat_id, "text": text}).encode()
     req = urllib.request.Request(
@@ -132,72 +183,31 @@ def post_tg(host, token, chat_id, text):
         headers={"Content-Type": "application/json", "User-Agent": UA},
     )
     with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.loads(resp.read().decode()).get("result", {})
+        resp.read()
 
-def find_chat_id_from_updates(host, token):
-    url = join_url(host, f"bot{token}/getUpdates")
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        updates = json.loads(resp.read().decode()).get("result", [])
-    for upd in reversed(updates):
-        msg = upd.get("message") or upd.get("edited_message") or {}
-        cid = msg.get("chat", {}).get("id")
-        if cid is not None:
-            return str(cid)
-    return None
-
-def send_telegram(token, chat_id, text):
-    host = "api" + chr(46) + "telegram" + chr(46) + "org"
-    me_url = join_url(host, f"bot{token}/getMe")
-    me_req = urllib.request.Request(me_url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(me_req, timeout=20) as resp:
-        me = json.loads(resp.read().decode()).get("result", {})
-
-    used_id = chat_id
-    try:
-        res = post_tg(host, token, used_id, text)
-    except urllib.error.HTTPError as exc:
-        err_body = exc.read().decode("utf-8", "ignore")
-        print("TG_FIRST_ERR", exc.code, err_body, flush=True)
-        detected = find_chat_id_from_updates(host, token)
-        if not detected:
-            raise
-        used_id = detected
-        print("AUTO_CHAT_ID", used_id, flush=True)
-        res = post_tg(host, token, used_id, text)
-
-    chat = res.get("chat", {})
-    print(
-        "DELIVERED",
-        "bot=@" + str(me.get("username")),
-        "chat_type=" + str(chat.get("type")),
-        "msg_id=" + str(res.get("message_id")),
-        flush=True,
-    )
-
-def get_draft(gemini_key, groq_key):
+def get_draft(gemini_key, groq_key, prompt):
     if gemini_key:
         try:
-            return extract_json(call_gemini(gemini_key)), "Gemini"
+            return extract_json(call_gemini(gemini_key, prompt)), "Gemini"
         except urllib.error.HTTPError as exc:
             print("GEMINI_HTTP", exc.code, flush=True)
         except Exception as exc:
             print("GEMINI_PARSE_OR_ERR", type(exc).__name__, flush=True)
 
     if groq_key:
-        try:
-            return extract_json(call_groq(groq_key)), "Groq failover"
-        except urllib.error.HTTPError as exc:
-            print("GROQ_HTTP", exc.code, flush=True)
-            raise
+        return extract_json(call_groq(groq_key, prompt)), "Groq failover"
 
     raise RuntimeError("Set GEMINI_API_KEY or GROQ_API_KEY in GitHub Secrets.")
 
 def main():
+    status, tag, blocked = load_sheet_state()
+    if status != "COMPANY_RUNNING":
+        print("HALTED_BY_CONTROL", status, flush=True)
+        return
+
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
-    draft, used = get_draft(gemini_key, groq_key)
-    tag = os.environ.get("AMAZON_TAG", "yourtag-21").strip() or "yourtag-21"
+    draft, used = get_draft(gemini_key, groq_key, build_prompt(blocked))
 
     lines = [
         f"DRAFT READY ({used})",
@@ -215,20 +225,16 @@ def main():
         [
             "",
             f"Planner idea: {scrub(draft['planner_idea'])}",
+            f"Blocked 30d terms: {len(blocked)}",
             "Disclosure: Affiliate links may earn a small commission at no extra cost.",
-            "Nothing published yet — reply APPROVE or STOP once auto-posting is wired.",
         ]
     )
 
-    try:
-        send_telegram(
-            os.environ["TG_BOT_TOKEN"].strip(),
-            os.environ["TG_CHAT_ID"].strip(),
-            "\n".join(lines),
-        )
-    except urllib.error.HTTPError as exc:
-        print("TELEGRAM_HTTP", exc.code, flush=True)
-        raise
+    send_telegram(
+        os.environ["TG_BOT_TOKEN"].strip(),
+        os.environ["TG_CHAT_ID"].strip(),
+        "\n".join(lines),
+    )
 
 if __name__ == "__main__":
     main()
