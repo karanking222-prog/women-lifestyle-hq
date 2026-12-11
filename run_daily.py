@@ -25,51 +25,72 @@ PROMPT = (
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"
 
-
 def join_url(host, path):
     slash = chr(47)
     return "https:" + slash + slash + host + slash + path
 
-
 def call_gemini(api_key):
     host = "generativelanguage" + chr(46) + "googleapis" + chr(46) + "com"
-    url = join_url(
-        host,
-        f"v1beta/models/gemini-2.5-flash:generateContent?key={api_key}",
-    )
     body = json.dumps({"contents": [{"parts": [{"text": PROMPT}]}]}).encode()
-    req = urllib.request.Request(
-        url,
-        data=body,
-        headers={"Content-Type": "application/json", "User-Agent": UA},
+    models = (
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-3-flash-preview",
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        data = json.loads(resp.read().decode())
-    return data["candidates"][0]["content"]["parts"][0]["text"]
-
+    last_err = None
+    for model in models:
+        url = join_url(host, f"v1beta/models/{model}:generateContent?key={api_key}")
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json", "User-Agent": UA},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode())
+            return data["candidates"][0]["content"]["parts"][0]["text"]
+        except urllib.error.HTTPError as exc:
+            last_err = exc
+            if exc.code != 404:
+                raise
+    raise last_err
 
 def call_groq(api_key):
     host = "api" + chr(46) + "groq" + chr(46) + "com"
     url = join_url(host, "openai/v1/chat/completions")
-    body = json.dumps(
-        {
-            "model": "llama-3.1-8b-instant",
-            "messages": [{"role": "user", "content": PROMPT}],
-        }
-    ).encode()
-    req = urllib.request.Request(
-        url,
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
-            "User-Agent": UA,
-        },
+    models = (
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant",
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        data = json.loads(resp.read().decode())
-    return data["choices"][0]["message"]["content"]
-
+    last_err = None
+    for model in models:
+        body = json.dumps(
+            {
+                "model": model,
+                "messages": [{"role": "user", "content": PROMPT}],
+            }
+        ).encode()
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+                "User-Agent": UA,
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode())
+            return data["choices"][0]["message"]["content"]
+        except urllib.error.HTTPError as exc:
+            last_err = exc
+            if exc.code != 404:
+                raise
+    raise last_err
 
 def extract_json(raw):
     cleaned = re.sub(r"^```(?:json)?|```$", "", raw.strip(), flags=re.M).strip()
@@ -79,20 +100,17 @@ def extract_json(raw):
         cleaned = cleaned[start : end + 1]
     return json.loads(cleaned)
 
-
 def scrub(text):
     out = text
     for word in BANNED:
         out = re.sub(re.escape(word), "", out, flags=re.I)
     return re.sub(r"\s{2,}", " ", out).strip()
 
-
 def amazon_search_url(keyword, tag):
     short_kw = " ".join(keyword.split()[:4])
     q = urllib.parse.quote_plus(short_kw)
     host = "www" + chr(46) + "amazon" + chr(46) + "in"
     return join_url(host, f"s?k={q}&tag={tag}")
-
 
 def send_telegram(token, chat_id, text):
     host = "api" + chr(46) + "telegram" + chr(46) + "org"
@@ -119,7 +137,6 @@ def send_telegram(token, chat_id, text):
         "msg_id=" + str(res.get("message_id")),
         flush=True,
     )
-
 
 def main():
     raw = None
@@ -179,7 +196,6 @@ def main():
     except urllib.error.HTTPError as exc:
         print("TELEGRAM_HTTP", exc.code, flush=True)
         raise
-
 
 if __name__ == "__main__":
     main()
