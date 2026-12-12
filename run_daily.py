@@ -37,7 +37,6 @@ BANNED_WORDS = [
     "in today's fast-paced world",
 ]
 
-
 def fetch_csv_rows(url):
     clean_url = (url or "").strip()
     if not clean_url:
@@ -47,10 +46,8 @@ def fetch_csv_rows(url):
         text = resp.read().decode("utf-8-sig", errors="replace")
     return list(csv.DictReader(io.StringIO(text)))
 
-
 def norm_key_map(row):
     return {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
-
 
 def parse_date(raw):
     text = (raw or "").strip()
@@ -60,7 +57,6 @@ def parse_date(raw):
         except ValueError:
             continue
     return None
-
 
 def load_sheet_state():
     status = "COMPANY_RUNNING"
@@ -93,7 +89,6 @@ def load_sheet_state():
 
     return status, tag, blocked
 
-
 def amazon_search_url(query, tag):
     words = re.findall(r"[A-Za-z0-9]+", query or "")[:4]
     short_query = " ".join(words) if words else "cotton workwear women"
@@ -101,14 +96,12 @@ def amazon_search_url(query, tag):
     params = urllib.parse.urlencode({"k": short_query, "tag": tag})
     return SCHEME + host + SLASH + "s?" + params
 
-
 def strip_banned(text):
     out = text or ""
     for phrase in BANNED_WORDS:
         out = re.sub(re.escape(phrase), "", out, flags=re.IGNORECASE)
     out = re.sub(r"[ \t]{2,}", " ", out)
     return out.strip()
-
 
 def build_prompt(blocked):
     blocked_text = ", ".join(blocked) if blocked else "none"
@@ -125,7 +118,6 @@ def build_prompt(blocked):
         '{"headline": string, "niche": string, "keywords": [3 short lowercase phrases], '
         '"body": string, "search_queries": [3 four-word product search phrases]}'
     )
-
 
 def call_gemini(prompt):
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -156,7 +148,6 @@ def call_gemini(prompt):
         except Exception as err:
             last_err = err
     raise RuntimeError(f"Gemini failed: {last_err}")
-
 
 def call_groq(prompt):
     api_key = os.environ.get("GROQ_API_KEY", "").strip()
@@ -192,7 +183,6 @@ def call_groq(prompt):
             last_err = err
     raise RuntimeError(f"Groq failed: {last_err}")
 
-
 def generate_draft(blocked):
     prompt = build_prompt(blocked)
     try:
@@ -200,17 +190,20 @@ def generate_draft(blocked):
     except Exception:
         return call_groq(prompt)
 
+def find_recent_chat_id(token):
+    host = "api" + DOT + "telegram" + DOT + "org"
+    url = SCHEME + host + SLASH + "bot" + token + SLASH + "getUpdates"
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    for upd in reversed(data.get("result", [])):
+        for key in ("message", "edited_message", "channel_post", "my_chat_member"):
+            chat = (upd.get(key) or {}).get("chat") or {}
+            if chat.get("id") is not None:
+                return str(chat["id"])
+    return ""
 
-def send_telegram(text):
-    token = os.environ.get("TG_BOT_TOKEN", "").strip()
-    chat_id = os.environ.get("TG_CHAT_ID", "").strip()
-    if not token or not chat_id:
-        raise RuntimeError("TG_BOT_TOKEN or TG_CHAT_ID missing")
-
-    clean_text = (text or "").strip()
-    if len(clean_text) > 3900:
-        clean_text = clean_text[:3897] + "..."
-
+def post_telegram(token, chat_id, clean_text):
     host = "api" + DOT + "telegram" + DOT + "org"
     url = SCHEME + host + SLASH + "bot" + token + SLASH + "sendMessage"
     payload = urllib.parse.urlencode(
@@ -228,13 +221,29 @@ def send_telegram(text):
             "User-Agent": UA,
         },
     )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+def send_telegram(text):
+    token = os.environ.get("TG_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TG_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        raise RuntimeError("TG_BOT_TOKEN or TG_CHAT_ID missing")
+
+    clean_text = (text or "").strip()
+    if len(clean_text) > 3900:
+        clean_text = clean_text[:3897] + "..."
+
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            return resp.read().decode("utf-8", errors="replace")
+        return post_telegram(token, chat_id, clean_text)
     except urllib.error.HTTPError as err:
         detail = err.read().decode("utf-8", errors="replace")
+        if err.code == 400 and "chat not found" in detail.lower():
+            detected_id = find_recent_chat_id(token)
+            if detected_id and detected_id != chat_id:
+                print("DETECTED_TG_CHAT_ID=" + detected_id)
+                return post_telegram(token, detected_id, clean_text)
         raise RuntimeError(f"Telegram HTTP {err.code}: {detail}") from err
-
 
 def format_message(draft, provider, tag, blocked):
     headline = strip_banned(draft.get("headline", "Everyday pick"))
@@ -265,17 +274,9 @@ def format_message(draft, provider, tag, blocked):
     parts.append(f"Blocked 30d terms: {blocked_line}")
     return "\n".join(parts)
 
-
 def main():
     status, tag, blocked = load_sheet_state()
     if status != "COMPANY_RUNNING":
         send_telegram(f"PAUSED via Control sheet (status={status}). No draft generated.")
         return
 
-    draft, provider = generate_draft(blocked)
-    message = format_message(draft, provider, tag, blocked)
-    send_telegram(message)
-
-
-if __name__ == "__main__":
-    main()
