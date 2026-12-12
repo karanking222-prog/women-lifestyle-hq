@@ -1,5 +1,5 @@
 import csv
-import datetime
+import datetime as dt
 import io
 import json
 import os
@@ -8,7 +8,27 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-BANNED = [
+DOT = chr(46)
+SLASH = chr(47)
+SCHEME = "https:" + SLASH + SLASH
+
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+
+GEMINI_MODELS = [
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-3-flash-preview",
+]
+
+GROQ_MODELS = [
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+]
+
+BANNED_WORDS = [
     "delve",
     "elevate",
     "game-changer",
@@ -17,224 +37,245 @@ BANNED = [
     "in today's fast-paced world",
 ]
 
-UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"
-
-def join_url(host, path):
-    slash = chr(47)
-    return "https:" + slash + slash + host + slash + path
 
 def fetch_csv_rows(url):
-    if not url:
+    clean_url = (url or "").strip()
+    if not clean_url:
         return []
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        text = resp.read().decode("utf-8-sig", "ignore")
+    req = urllib.request.Request(clean_url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        text = resp.read().decode("utf-8-sig", errors="replace")
     return list(csv.DictReader(io.StringIO(text)))
 
-def load_sheet_state():
-    control_rows = fetch_csv_rows(os.environ.get("CONTROL_CSV_URL", "").strip())
-    log_rows = fetch_csv_rows(os.environ.get("LOGS_CSV_URL", "").strip())
 
-    status = "COMPANY_RUNNING"
-    tag = os.environ.get("AMAZON_TAG", "yourtag-21").strip() or "yourtag-21"
-    if control_rows:
-        row = {k.strip().lower(): (v or "").strip() for k, v in control_rows[0].items() if k}
-        if row.get("status"):
-            status = row["status"].upper()
-        if row.get("amazon_tag"):
-            tag = row["amazon_tag"]
+def norm_key_map(row):
+    return {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
 
-    cutoff = datetime.date.today() - datetime.timedelta(days=30)
-    blocked = []
-    for raw_row in log_rows:
-        row = {k.strip().lower(): (v or "").strip() for k, v in raw_row.items() if k}
-        dt_str = row.get("date", "")[:10]
+
+def parse_date(raw):
+    text = (raw or "").strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y"):
         try:
-            row_dt = datetime.date.fromisoformat(dt_str)
+            return dt.datetime.strptime(text[:10], fmt).date()
         except ValueError:
-            row_dt = datetime.date.today()
-        if row_dt < cutoff:
             continue
-        if row.get("headline"):
-            blocked.append(row["headline"])
-        for kw in row.get("keywords_csv", "").split(","):
-            if kw.strip():
-                blocked.append(kw.strip())
+    return None
 
-    seen = []
-    for item in blocked:
-        if item.lower() not in {x.lower() for x in seen}:
-            seen.append(item)
-    return status, tag, seen[:30]
+
+def load_sheet_state():
+    status = "COMPANY_RUNNING"
+    tag = os.environ.get("AMAZON_TAG", "").strip() or "yourtag-21"
+
+    ctrl_rows = fetch_csv_rows(os.environ.get("CONTROL_CSV_URL", ""))
+    if ctrl_rows:
+        first = norm_key_map(ctrl_rows[0])
+        if first.get("status"):
+            status = first["status"].upper()
+        if first.get("amazon_tag"):
+            tag = first["amazon_tag"]
+
+    log_rows = fetch_csv_rows(os.environ.get("LOGS_CSV_URL", ""))
+    cutoff = dt.date.today() - dt.timedelta(days=30)
+    blocked = []
+    seen = set()
+
+    for row in log_rows:
+        item = norm_key_map(row)
+        row_date = parse_date(item.get("date", ""))
+        if row_date is not None and row_date < cutoff:
+            continue
+        raw_terms = item.get("keywords_csv", "")
+        for part in raw_terms.split(","):
+            term = re.sub(r"\s+", " ", part.strip().lower())
+            if term and term not in seen:
+                seen.add(term)
+                blocked.append(term)
+
+    return status, tag, blocked
+
+
+def amazon_search_url(query, tag):
+    words = re.findall(r"[A-Za-z0-9]+", query or "")[:4]
+    short_query = " ".join(words) if words else "cotton workwear women"
+    host = "www" + DOT + "amazon" + DOT + "in"
+    params = urllib.parse.urlencode({"k": short_query, "tag": tag})
+    return SCHEME + host + SLASH + "s?" + params
+
+
+def strip_banned(text):
+    out = text or ""
+    for phrase in BANNED_WORDS:
+        out = re.sub(re.escape(phrase), "", out, flags=re.IGNORECASE)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    return out.strip()
+
 
 def build_prompt(blocked):
-    avoid = "; ".join(blocked) if blocked else "none yet"
+    blocked_text = ", ".join(blocked) if blocked else "none"
     return (
-        "Pick 1 Indian women's everyday shopping sub-niche and 3 product types "
-        "usually found under Rs 999. Use warm Indian English (cotton breathability, "
-        "wash care, return checks). Never invent brand names, star ratings, or "
-        "exact prices. Avoid banned buzzwords. Do NOT repeat these recent topics or "
-        f"keywords: {avoid}. Keep each field under 18 words. Return JSON only with "
-        "keys: niche, headline, items (list of 3 objects with keyword, why, caveat), "
-        "planner_idea."
+        "Write one blog post draft for Pothigai Edit, an Indian women's everyday shopping blog.\n"
+        "Audience: women in India shopping in the Rs 299 to Rs 999 bracket.\n"
+        "Voice: warm Indian English. Cover breathability, wash care, return window, and honest caveats.\n"
+        "Strict rules:\n"
+        "- Pick a fresh everyday category (not kurtis).\n"
+        "- Do NOT use any of these blocked 30-day terms: " + blocked_text + ".\n"
+        "- No invented brand names, no star ratings, no exact rupee prices.\n"
+        "- Avoid: delve, elevate, game-changer, unlock, testament, in today's fast-paced world.\n"
+        "Return strict JSON with keys:\n"
+        '{"headline": string, "niche": string, "keywords": [3 short lowercase phrases], '
+        '"body": string, "search_queries": [3 four-word product search phrases]}'
     )
 
-def call_gemini(api_key, prompt):
-    host = "generativelanguage" + chr(46) + "googleapis" + chr(46) + "com"
-    body = json.dumps(
+
+def call_gemini(prompt):
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY missing")
+    host = "generativelanguage" + DOT + "googleapis" + DOT + "com"
+    payload = json.dumps(
         {
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {
-                "responseMimeType": "application/json",
-                "maxOutputTokens": 1200,
-                "temperature": 0.6,
-            },
+            "generationConfig": {"responseMimeType": "application/json"},
         }
-    ).encode()
-    models = (
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-3.5-flash-lite",
-        "gemini-3-flash-preview",
-    )
+    ).encode("utf-8")
+
     last_err = None
-    for model in models:
-        url = join_url(host, f"v1beta/models/{model}:generateContent?key={api_key}")
+    for model in GEMINI_MODELS:
+        path = SLASH + "v1beta" + SLASH + "models" + SLASH + model + ":generateContent"
+        url = SCHEME + host + path + "?key=" + urllib.parse.quote(api_key, safe="")
         req = urllib.request.Request(
             url,
-            data=body,
+            data=payload,
             headers={"Content-Type": "application/json", "User-Agent": UA},
         )
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
-                data = json.loads(resp.read().decode())
-            return data["candidates"][0]["content"]["parts"][0]["text"]
-        except urllib.error.HTTPError as exc:
-            last_err = exc
-            if exc.code != 404:
-                raise
-    raise last_err
+                data = json.loads(resp.read().decode("utf-8"))
+            raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
+            return json.loads(raw_text), "Gemini"
+        except Exception as err:
+            last_err = err
+    raise RuntimeError(f"Gemini failed: {last_err}")
 
-def call_groq(api_key, prompt):
-    host = "api" + chr(46) + "groq" + chr(46) + "com"
-    url = join_url(host, "openai/v1/chat/completions")
-    models = (
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant",
-        "openai/gpt-oss-120b",
-        "openai/gpt-oss-20b",
-    )
+
+def call_groq(prompt):
+    api_key = os.environ.get("GROQ_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY missing")
+    host = "api" + DOT + "groq" + DOT + "com"
+    url = SCHEME + host + SLASH + "openai" + SLASH + "v1" + SLASH + "chat" + SLASH + "completions"
+
     last_err = None
-    for model in models:
-        body = json.dumps(
+    for model in GROQ_MODELS:
+        payload = json.dumps(
             {
                 "model": model,
-                "messages": [{"role": "user", "content": prompt}],
                 "response_format": {"type": "json_object"},
-                "max_tokens": 1200,
+                "messages": [{"role": "user", "content": prompt}],
             }
-        ).encode()
+        ).encode("utf-8")
         req = urllib.request.Request(
             url,
-            data=body,
+            data=payload,
             headers={
                 "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
+                "Authorization": "Bearer " + api_key,
                 "User-Agent": UA,
             },
         )
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
-                data = json.loads(resp.read().decode())
-            return data["choices"][0]["message"]["content"]
-        except urllib.error.HTTPError as exc:
-            last_err = exc
-            if exc.code != 404:
-                raise
-    raise last_err
+                data = json.loads(resp.read().decode("utf-8"))
+            raw_text = data["choices"][0]["message"]["content"]
+            return json.loads(raw_text), "Groq"
+        except Exception as err:
+            last_err = err
+    raise RuntimeError(f"Groq failed: {last_err}")
 
-def extract_json(raw):
-    cleaned = re.sub(r"^```(?:json)?|```$", "", raw.strip(), flags=re.M).strip()
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start != -1 and end != -1:
-        cleaned = cleaned[start : end + 1]
-    return json.loads(cleaned)
 
-def scrub(text):
-    out = text
-    for word in BANNED:
-        out = re.sub(re.escape(word), "", out, flags=re.I)
-    return re.sub(r"\s{2,}", " ", out).strip()
+def generate_draft(blocked):
+    prompt = build_prompt(blocked)
+    try:
+        return call_gemini(prompt)
+    except Exception:
+        return call_groq(prompt)
 
-def amazon_search_url(keyword, tag):
-    short_kw = " ".join(keyword.split()[:4])
-    q = urllib.parse.quote_plus(short_kw)
-    host = "www" + chr(46) + "amazon" + chr(46) + "in"
-    return join_url(host, f"s?k={q}&tag={tag}")
 
-def send_telegram(token, chat_id, text):
-    host = "api" + chr(46) + "telegram" + chr(46) + "org"
-    url = join_url(host, f"bot{token}/sendMessage")
-    body = json.dumps({"chat_id": chat_id, "text": text}).encode()
+def send_telegram(text):
+    token = os.environ.get("TG_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TG_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        raise RuntimeError("TG_BOT_TOKEN or TG_CHAT_ID missing")
+
+    clean_text = (text or "").strip()
+    if len(clean_text) > 3900:
+        clean_text = clean_text[:3897] + "..."
+
+    host = "api" + DOT + "telegram" + DOT + "org"
+    url = SCHEME + host + SLASH + "bot" + token + SLASH + "sendMessage"
+    payload = urllib.parse.urlencode(
+        {
+            "chat_id": chat_id,
+            "text": clean_text,
+            "disable_web_page_preview": "true",
+        }
+    ).encode("utf-8")
     req = urllib.request.Request(
         url,
-        data=body,
-        headers={"Content-Type": "application/json", "User-Agent": UA},
+        data=payload,
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "User-Agent": UA,
+        },
     )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        resp.read()
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Telegram HTTP {err.code}: {detail}") from err
 
-def get_draft(gemini_key, groq_key, prompt):
-    if gemini_key:
-        try:
-            return extract_json(call_gemini(gemini_key, prompt)), "Gemini"
-        except urllib.error.HTTPError as exc:
-            print("GEMINI_HTTP", exc.code, flush=True)
-        except Exception as exc:
-            print("GEMINI_PARSE_OR_ERR", type(exc).__name__, flush=True)
 
-    if groq_key:
-        return extract_json(call_groq(groq_key, prompt)), "Groq failover"
+def format_message(draft, provider, tag, blocked):
+    headline = strip_banned(draft.get("headline", "Everyday pick"))
+    niche = strip_banned(draft.get("niche", "everyday-wear"))
+    body = strip_banned(draft.get("body", ""))
+    keywords = [
+        re.sub(r"\s+", " ", strip_banned(k).lower())
+        for k in draft.get("keywords", [])
+        if str(k).strip()
+    ]
+    queries = [strip_banned(q) for q in draft.get("search_queries", []) if str(q).strip()]
+    links = [amazon_search_url(q, tag) for q in queries[:3]]
+    blocked_line = ", ".join(blocked) if blocked else "none"
 
-    raise RuntimeError("Set GEMINI_API_KEY or GROQ_API_KEY in GitHub Secrets.")
+    parts = [
+        f"DRAFT READY ({provider})",
+        f"Headline: {headline}",
+        f"Niche: {niche}",
+        f"keywords_csv: {', '.join(keywords)}",
+        "",
+        body,
+    ]
+    if links:
+        parts.append("")
+        parts.append("Private draft search links (keep off public post):")
+        parts.extend(links)
+    parts.append("")
+    parts.append(f"Blocked 30d terms: {blocked_line}")
+    return "\n".join(parts)
+
 
 def main():
     status, tag, blocked = load_sheet_state()
     if status != "COMPANY_RUNNING":
-        print("HALTED_BY_CONTROL", status, flush=True)
+        send_telegram(f"PAUSED via Control sheet (status={status}). No draft generated.")
         return
 
-    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
-    draft, used = get_draft(gemini_key, groq_key, build_prompt(blocked))
+    draft, provider = generate_draft(blocked)
+    message = format_message(draft, provider, tag, blocked)
+    send_telegram(message)
 
-    lines = [
-        f"DRAFT READY ({used})",
-        f"Niche: {scrub(draft['niche'])}",
-        f"Headline: {scrub(draft['headline'])}",
-        "",
-    ]
-    for idx, item in enumerate(draft["items"][:3], 1):
-        lines.append(f"{idx}. {scrub(item['keyword'])}")
-        lines.append(f"   Why: {scrub(item['why'])}")
-        lines.append(f"   Watch out: {scrub(item['caveat'])}")
-        lines.append(f"   Link: {amazon_search_url(item['keyword'], tag)}")
-
-    lines.extend(
-        [
-            "",
-            f"Planner idea: {scrub(draft['planner_idea'])}",
-            f"Blocked 30d terms: {len(blocked)}",
-            "Disclosure: Affiliate links may earn a small commission at no extra cost.",
-        ]
-    )
-
-    send_telegram(
-        os.environ["TG_BOT_TOKEN"].strip(),
-        os.environ["TG_CHAT_ID"].strip(),
-        "\n".join(lines),
-    )
 
 if __name__ == "__main__":
     main()
