@@ -37,6 +37,7 @@ BANNED_WORDS = [
     "in today's fast-paced world",
 ]
 
+
 def fetch_csv_rows(url):
     clean_url = (url or "").strip()
     if not clean_url:
@@ -46,8 +47,10 @@ def fetch_csv_rows(url):
         text = resp.read().decode("utf-8-sig", errors="replace")
     return list(csv.DictReader(io.StringIO(text)))
 
+
 def norm_key_map(row):
     return {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+
 
 def parse_date(raw):
     text = (raw or "").strip()
@@ -57,6 +60,7 @@ def parse_date(raw):
         except ValueError:
             continue
     return None
+
 
 def load_sheet_state():
     status = "COMPANY_RUNNING"
@@ -89,6 +93,7 @@ def load_sheet_state():
 
     return status, tag, blocked
 
+
 def amazon_search_url(query, tag):
     words = re.findall(r"[A-Za-z0-9]+", query or "")[:4]
     short_query = " ".join(words) if words else "cotton workwear women"
@@ -96,12 +101,14 @@ def amazon_search_url(query, tag):
     params = urllib.parse.urlencode({"k": short_query, "tag": tag})
     return SCHEME + host + SLASH + "s?" + params
 
+
 def strip_banned(text):
     out = text or ""
     for phrase in BANNED_WORDS:
         out = re.sub(re.escape(phrase), "", out, flags=re.IGNORECASE)
     out = re.sub(r"[ \t]{2,}", " ", out)
     return out.strip()
+
 
 def build_prompt(blocked):
     blocked_text = ", ".join(blocked) if blocked else "none"
@@ -118,6 +125,7 @@ def build_prompt(blocked):
         '{"headline": string, "niche": string, "keywords": [3 short lowercase phrases], '
         '"body": string, "search_queries": [3 four-word product search phrases]}'
     )
+
 
 def call_gemini(prompt):
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -148,6 +156,7 @@ def call_gemini(prompt):
         except Exception as err:
             last_err = err
     raise RuntimeError(f"Gemini failed: {last_err}")
+
 
 def call_groq(prompt):
     api_key = os.environ.get("GROQ_API_KEY", "").strip()
@@ -183,12 +192,14 @@ def call_groq(prompt):
             last_err = err
     raise RuntimeError(f"Groq failed: {last_err}")
 
+
 def generate_draft(blocked):
     prompt = build_prompt(blocked)
     try:
         return call_gemini(prompt)
     except Exception:
         return call_groq(prompt)
+
 
 def find_recent_chat_id(token):
     host = "api" + DOT + "telegram" + DOT + "org"
@@ -202,6 +213,7 @@ def find_recent_chat_id(token):
             if chat.get("id") is not None:
                 return str(chat["id"])
     return ""
+
 
 def post_telegram(token, chat_id, clean_text):
     host = "api" + DOT + "telegram" + DOT + "org"
@@ -224,6 +236,7 @@ def post_telegram(token, chat_id, clean_text):
     with urllib.request.urlopen(req, timeout=20) as resp:
         return resp.read().decode("utf-8", errors="replace")
 
+
 def log_delivery_summary(raw_response, clean_text):
     data = json.loads(raw_response)
     chat = (data.get("result") or {}).get("chat") or {}
@@ -233,6 +246,7 @@ def log_delivery_summary(raw_response, clean_text):
     lines = [line for line in clean_text.splitlines() if line.strip()]
     for line in lines[-3:]:
         print("TAIL=" + line)
+
 
 def send_telegram(text):
     token = os.environ.get("TG_BOT_TOKEN", "").strip()
@@ -259,6 +273,7 @@ def send_telegram(text):
                 return raw
         raise RuntimeError(f"Telegram HTTP {err.code}: {detail}") from err
 
+
 def format_message(draft, provider, tag, blocked):
     headline = strip_banned(draft.get("headline", "Everyday pick"))
     niche = strip_banned(draft.get("niche", "everyday-wear"))
@@ -273,4 +288,3 @@ def format_message(draft, provider, tag, blocked):
     blocked_line = ", ".join(blocked) if blocked else "none"
 
     parts = [
-        f"DRAFT READY ({provider})",
