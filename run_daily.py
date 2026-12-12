@@ -224,6 +224,16 @@ def post_telegram(token, chat_id, clean_text):
     with urllib.request.urlopen(req, timeout=20) as resp:
         return resp.read().decode("utf-8", errors="replace")
 
+def log_delivery_summary(raw_response, clean_text):
+    data = json.loads(raw_response)
+    chat = (data.get("result") or {}).get("chat") or {}
+    target = chat.get("username") or chat.get("title") or chat.get("first_name") or "unknown"
+    print("SENT_TO_CHAT=" + str(target))
+    print("SENT_CHAT_TYPE=" + str(chat.get("type") or "unknown"))
+    lines = [line for line in clean_text.splitlines() if line.strip()]
+    for line in lines[-3:]:
+        print("TAIL=" + line)
+
 def send_telegram(text):
     token = os.environ.get("TG_BOT_TOKEN", "").strip()
     chat_id = os.environ.get("TG_CHAT_ID", "").strip()
@@ -235,14 +245,18 @@ def send_telegram(text):
         clean_text = clean_text[:3897] + "..."
 
     try:
-        return post_telegram(token, chat_id, clean_text)
+        raw = post_telegram(token, chat_id, clean_text)
+        log_delivery_summary(raw, clean_text)
+        return raw
     except urllib.error.HTTPError as err:
         detail = err.read().decode("utf-8", errors="replace")
         if err.code == 400 and "chat not found" in detail.lower():
             detected_id = find_recent_chat_id(token)
             if detected_id and detected_id != chat_id:
                 print("DETECTED_TG_CHAT_ID=" + detected_id)
-                return post_telegram(token, detected_id, clean_text)
+                raw = post_telegram(token, detected_id, clean_text)
+                log_delivery_summary(raw, clean_text)
+                return raw
         raise RuntimeError(f"Telegram HTTP {err.code}: {detail}") from err
 
 def format_message(draft, provider, tag, blocked):
@@ -260,23 +274,3 @@ def format_message(draft, provider, tag, blocked):
 
     parts = [
         f"DRAFT READY ({provider})",
-        f"Headline: {headline}",
-        f"Niche: {niche}",
-        f"keywords_csv: {', '.join(keywords)}",
-        "",
-        body,
-    ]
-    if links:
-        parts.append("")
-        parts.append("Private draft search links (keep off public post):")
-        parts.extend(links)
-    parts.append("")
-    parts.append(f"Blocked 30d terms: {blocked_line}")
-    return "\n".join(parts)
-
-def main():
-    status, tag, blocked = load_sheet_state()
-    if status != "COMPANY_RUNNING":
-        send_telegram(f"PAUSED via Control sheet (status={status}). No draft generated.")
-        return
-
