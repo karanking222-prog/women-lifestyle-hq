@@ -287,4 +287,4 @@ def format_message(draft, provider, tag, blocked):
     links = [amazon_search_url(q, tag) for q in queries[:3]]
     blocked_line = ", ".join(blocked) if blocked else "none"
 
-    parts = [
+    parts = []
