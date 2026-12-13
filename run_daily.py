@@ -30,7 +30,12 @@ IMAGES = [
 ]
 
 def get_history():
-    history = json.load(open("history.json", encoding="utf-8")) if os.path.exists("history.json") else list()
+    history = list()
+    if os.path.exists("history.json") and os.path.getsize("history.json") > 0:
+        try:
+            history = json.load(open("history.json", encoding="utf-8"))
+        except Exception:
+            history = list()
     blocked = [(h.get("title", "") + " " + h.get("topic", "")).lower() for h in history]
     count = len(history)
     logs_url = os.environ.get("LOGS_CSV_URL", "").strip()
