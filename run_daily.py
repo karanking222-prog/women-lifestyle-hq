@@ -53,29 +53,42 @@ def get_history():
 def call_ai(prompt):
     gem_key = os.environ.get("GEMINI_API_KEY", "").strip()
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
-    if gem_key:
-        base = "https:" + chr(47) + chr(47) + "generativelanguage" + chr(46) + "googleapis" + chr(46) + "com" + chr(47) + "v1beta"
-        models = ["models/gemini-2.5-flash", "models/gemini-2.5-flash-lite"]
-        lr = requests.get(base + chr(47) + "models?key=" + gem_key, timeout=20)
-        if lr.status_code == 200:
-            live = [m["name"] for m in lr.json().get("models", list()) if "generateContent" in m.get("supportedGenerationMethods", list()) and "flash" in m["name"]]
-            if live:
-                models = live[:4] + models
-        for m in models:
-            r = requests.post(base + chr(47) + m + ":generateContent?key=" + gem_key, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=45)
-            if r.status_code == 200:
-                print("AI used:", m)
-                return r.json()["candidates"][0]["content"]["parts"][0]["text"]
     if groq_key:
-        base_g = "https:" + chr(47) + chr(47) + "api" + chr(46) + "groq" + chr(46) + "com" + chr(47) + "openai" + chr(47) + "v1"
-        hdr = {"Authorization": "Bearer " + groq_key}
-        gl = requests.get(base_g + chr(47) + "models", headers=hdr, timeout=20)
-        g_models = [m["id"] for m in gl.json().get("data", list()) if "llama" in m["id"] or "qwen" in m["id"]] if gl.status_code == 200 else ["llama-3.3-70b-versatile"]
-        for gm in g_models[:4]:
-            r = requests.post(base_g + chr(47) + "chat" + chr(47) + "completions", headers=hdr, json={"model": gm, "messages": [{"role": "user", "content": prompt}]}, timeout=45)
-            if r.status_code == 200:
-                print("AI used:", gm)
-                return r.json()["choices"][0]["message"]["content"]
+        try:
+            base_g = "https:" + chr(47) + chr(47) + "api" + chr(46) + "groq" + chr(46) + "com" + chr(47) + "openai" + chr(47) + "v1"
+            hdr = {"Authorization": "Bearer " + groq_key}
+            gl = requests.get(base_g + chr(47) + "models", headers=hdr, timeout=15)
+            g_models = [m["id"] for m in gl.json().get("data", list()) if "llama" in m["id"] or "qwen" in m["id"]] if gl.status_code == 200 else ["llama-3.3-70b-versatile"]
+            for gm in g_models[:4]:
+                try:
+                    r = requests.post(base_g + chr(47) + "chat" + chr(47) + "completions", headers=hdr, json={"model": gm, "messages": [{"role": "user", "content": prompt}]}, timeout=25)
+                    if r.status_code == 200:
+                        print("AI used:", gm)
+                        return r.json()["choices"][0]["message"]["content"]
+                except Exception as e:
+                    print("Groq model skipped:", gm, e)
+        except Exception as e:
+            print("Groq error:", e)
+
+    if gem_key:
+        try:
+            base = "https:" + chr(47) + chr(47) + "generativelanguage" + chr(46) + "googleapis" + chr(46) + "com" + chr(47) + "v1beta"
+            models = ["models/gemini-2.5-flash-lite", "models/gemini-2.5-flash"]
+            lr = requests.get(base + chr(47) + "models?key=" + gem_key, timeout=15)
+            if lr.status_code == 200:
+                live = [m["name"] for m in lr.json().get("models", list()) if "generateContent" in m.get("supportedGenerationMethods", list()) and "flash-lite" in m["name"]]
+                if live:
+                    models = live[:3] + models
+            for m in models:
+                try:
+                    r = requests.post(base + chr(47) + m + ":generateContent?key=" + gem_key, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25)
+                    if r.status_code == 200:
+                        print("AI used:", m)
+                        return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                except Exception as e:
+                    print("Gemini model skipped:", m, e)
+        except Exception as e:
+            print("Gemini error:", e)
     raise RuntimeError("No working AI model found.")
 
 def main():
