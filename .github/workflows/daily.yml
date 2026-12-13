@@ -1,25 +1,36 @@
-name: Daily Draft
+name: Daily Pothigai Edit Automation
 
 on:
-  workflow_dispatch:
   schedule:
-    - cron: "0 3 * * *"
+    - cron: '30 3 * * *' # Runs automatically every day at 9:00 AM IST
+  workflow_dispatch:      # Lets you run it anytime with 1 click
 
 jobs:
-  draft:
+  run-blog-agent:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-      - name: Run daily draft
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Run Daily Blog Agent
         env:
+          AMAZON_TAG: ${{ secrets.AMAZON_TAG }}
+          BLOGGER_DRAFT_EMAIL: ${{ secrets.BLOGGER_DRAFT_EMAIL }}
+          CONTROL_CSV_URL: ${{ secrets.CONTROL_CSV_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          LOGS_CSV_URL: ${{ secrets.LOGS_CSV_URL }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-          AMAZON_TAG: ${{ secrets.AMAZON_TAG }}
-          CONTROL_CSV_URL: ${{ secrets.CONTROL_CSV_URL }}
-          LOGS_CSV_URL: ${{ secrets.LOGS_CSV_URL }}
         run: python run_daily.py
