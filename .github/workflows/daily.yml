@@ -2,8 +2,12 @@ name: Daily Pothigai Edit Automation
 
 on:
   schedule:
-    - cron: '30 3 * * *' # Runs automatically every day at 9:00 AM IST
-  workflow_dispatch:      # Lets you run it anytime with 1 click
+    - cron: '30 3 * * *'    # 9:00 AM IST: Generates new post & asks approval in Telegram
+    - cron: '*/15 * * * *'  # Every 15 mins: Checks if you replied YES in Telegram
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   run-blog-agent:
@@ -20,7 +24,7 @@ jobs:
       - name: Install dependencies
         run: pip install requests
 
-      - name: Run Daily Blog Agent
+      - name: Generate Draft or Check Telegram Approval
         env:
           AMAZON_TAG: ${{ secrets.AMAZON_TAG }}
           BLOGGER_DRAFT_EMAIL: ${{ secrets.BLOGGER_DRAFT_EMAIL }}
@@ -33,4 +37,22 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-        run: python run_daily.py
+        run: |
+          if [ "${{ github.event.schedule }}" = "30 3 * * *" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ ! -f pending_post.json ] || grep -q '"published"' pending_post.json; then
+              python run_daily.py
+            else
+              python approve_post.py
+            fi
+          else
+            python approve_post.py
+          fi
+
+      - name: Save state and memory
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          touch pending_post.json history.json
+          git add pending_post.json history.json
+          git diff --staged --quiet || git commit -m "Update pending post and history"
+          git push
