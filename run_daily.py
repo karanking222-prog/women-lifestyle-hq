@@ -70,7 +70,6 @@ def get_past_posts_info():
         blocked_terms.append((item.get("title", "") + " " + item.get("topic", "")).lower())
 
     published_count = len(history)
-
     logs_url = os.environ.get("LOGS_CSV_URL", "").strip()
     if logs_url:
         try:
@@ -125,7 +124,7 @@ def generate_with_gemini(prompt, api_key):
 
 def generate_with_groq(prompt, api_key):
     url = "https:" + chr(47) + chr(47) + "api" + chr(46) + "groq" + chr(46) + "com" + chr(47) + "openai" + chr(47) + "v1" + chr(47) + "chat" + chr(47) + "completions"
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    headers = {"Authorization": "Bearer " + api_key, "Content-Type": "application/json"}
     resp = requests.post(
         url,
         headers=headers,
@@ -142,33 +141,31 @@ def clean_and_verify_text(text):
 
 def generate_post_content(topic, recent_titles, link1, link2, link3, enable_affiliate):
     recent_context = ", ".join(recent_titles[-5:]) if recent_titles else "None yet"
-    link_instruction = (
-        f'- Insert these exact HTML links naturally inside the 3 tips: '
-        f'<a href="{link1}" target="_blank" rel="nofollow noopener">everyday option</a>, '
-        f'<a href="{link2}" target="_blank" rel="nofollow noopener">skin-friendly pick</a>, and '
-        f'<a href="{link3}" target="_blank" rel="nofollow noopener">budget find under ₹999</a>.'
-        if enable_affiliate else
-        '- Do NOT insert any shopping or Amazon links yet. Focus purely on honest, helpful buying advice.'
+    if enable_affiliate:
+        link_rule = (
+            'Insert these exact HTML links naturally inside the 3 tips: '
+            '<a href="' + link1 + '" target="_blank" rel="nofollow noopener">everyday option</a>, '
+            '<a href="' + link2 + '" target="_blank" rel="nofollow noopener">skin-friendly pick</a>, and '
+            '<a href="' + link3 + '" target="_blank" rel="nofollow noopener">budget find under ₹999</a>. '
+            'End with: <p><em>Disclosure: As an Amazon Associate I earn from qualifying purchases.</em></p>'
+        )
+    else:
+        link_rule = 'Do NOT insert any shopping or Amazon links yet. Focus purely on honest, helpful buying advice.'
+
+    prompt = (
+        "You are Meera Krishnan, editor of Pothigai Edit, writing warm, fact-checked, practical lifestyle advice for Indian women. "
+        "Topic: " + topic + ". "
+        "Recent post titles (do NOT repeat these angles): " + recent_context + ". "
+        'Return ONLY valid JSON with exact keys: "title", "html_body", "pinterest_description". '
+        "Rules: "
+        "1. title: Clear blog title under 65 characters. "
+        "2. html_body: Around 500 words in clean Blogger HTML (<p>, <h3>, <ul>, <li>, <strong> only). "
+        "Include a 2-paragraph intro tailored to Indian daily life, 3 practical buying tips with <h3> headings focusing on "
+        "(1) Indian weather/humidity, (2) fabric or skin-type safety, and (3) true value under ₹999, plus 1 short care/return caveat paragraph. "
+        + link_rule + " "
+        "3. pinterest_description: Exactly 2 warm sentences inviting Indian women to save this guide. "
+        "4. NEVER use the words: delve, elevate, game-changer, unlock, tapestry, or testament."
     )
-
-    prompt = f"""
-You are Meera Krishnan, editor of Pothigai Edit, writing warm, fact-checked, practical lifestyle advice for Indian women.
-Topic: {topic}
-Recent post titles (do NOT repeat these angles or phrases): {recent_context}
-
-Return ONLY valid JSON with exact keys: "title", "html_body", "pinterest_description".
-Strict Quality & Fact-Check Rules:
-1. "title": Clear, specific blog title under 65 characters (must be distinct from recent titles).
-2. "html_body": Around 500 words in clean Blogger HTML (<p>, <h3>, <ul>, <li>, <strong> only—no <html>, <head>, or markdown backticks).
-   - Start with an empathetic 2-paragraph intro grounded in real daily life in India (commutes, humidity, smart budgeting).
-   - Include 3 practical buying tips with <h3> headings focusing on: (1) Indian weather/humidity suitability, (2) fabric weave or skin-type safety, and (3) true durability & value under ₹999.
-   - Include 1 honest caveat paragraph (e.g., natural cotton wrinkling, first-wash dye care, checking return windows).
-   - Never make fake medical claims or invented brand guarantees.
-   {link_instruction}
-   {"- End with: <p><em>Disclosure: As an Amazon Associate I earn from qualifying purchases.</em></p>" if enable_affiliate else ""}
-3. "pinterest_description": Exactly 2 warm sentences inviting Indian women to save this practical guide.
-4. NEVER use the words: delve, elevate, game-changer, unlock, tapestry, or testament.
-"""
 
     raw = ""
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -193,7 +190,7 @@ Strict Quality & Fact-Check Rules:
 
     parsed = json.loads(raw.strip())
     img_url = random.choice(PIN_IMAGES)
-    img_tag = f'<p><img src="{img_url}" alt="{parsed["title"]}" style="max-width:100%;height:auto;border-radius:8px;" /></p>\n'
+    img_tag = '<p><img src="' + img_url + '" alt="' + parsed["title"] + '" style="max-width:100%;height:auto;border-radius:8px;" /></p>\n'
 
     parsed["title"] = clean_and_verify_text(parsed["title"])
     parsed["html_body"] = img_tag + clean_and_verify_text(parsed["html_body"])
@@ -203,9 +200,19 @@ Strict Quality & Fact-Check Rules:
 def send_telegram_approval_request(title, topic, pinterest_desc, published_count, enable_affiliate):
     token = os.environ.get("TG_BOT_TOKEN", "").strip()
     chat_id = os.environ.get("TG_CHAT_ID", "").strip()
-    mode_text = "Affiliate Links ON (Earning Mode)" if enable_affiliate else f"Safe Trust Mode ({published_count}/10 clean posts before affiliate links)"
-    text = (
-        f"📝 *New Fact-Checked Post Ready!*\n\n"
-        f"*Title:* {title}\n"
-        f"*Topic:* {topic}\n"
-        f"*Mode:* {mode_text}\n\n"
+    mode_text = "Affiliate Links ON (Earning Mode)" if enable_affiliate else "Safe Trust Mode (" + str(published_count) + "/10 clean posts)"
+
+    lines = [
+        "New Fact-Checked Post Ready!",
+        "",
+        "Title: " + title,
+        "Topic: " + topic,
+        "Mode: " + mode_text,
+        "",
+        "Pinterest Caption:",
+        pinterest_desc,
+        "",
+        "Reply YES here to auto-publish to Blogger and Pinterest!"
+    ]
+    text = "\n".join(lines)
+
