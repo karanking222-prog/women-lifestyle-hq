@@ -36,12 +36,7 @@ AUTO_TOPICS = [
     "Travel-size jewelry organizer boxes for weddings and short trips",
     "Fragrance-free body lotions for sensitive skin in dry weather",
     "Pure cotton apron sets for comfortable daily kitchen prep",
-    "Compact automatic lint removers to keep cotton clothes looking new",
-    "Soft cotton modal lounge sets for everyday home and errand wear",
-    "Waterproof sling bags under ₹999 for monsoon travel",
-    "Mild micellar cleansing water for sensitive Indian skin",
-    "Breathable cotton ankle socks that stay soft in summer heat",
-    "Heat-resistant silicone kitchen spatula sets under ₹999"
+    "Compact automatic lint removers to keep cotton clothes looking new"
 ]
 
 PIN_IMAGES = [
@@ -215,4 +210,10 @@ def send_telegram_approval_request(title, topic, pinterest_desc, published_count
         "Reply YES here to auto-publish to Blogger and Pinterest!"
     ]
     text = "\n".join(lines)
+    url = "https:" + chr(47) + chr(47) + "api" + chr(46) + "telegram" + chr(46) + "org" + chr(47) + "bot" + token + chr(47) + "sendMessage"
+    resp = requests.post(url, json={"chat_id": chat_id, "text": text}, timeout=20)
+    print("Telegram API status:", resp.status_code, resp.text)
+    data = resp.json()
+    return data.get("result", dict()).get("message_id", 0)
 
+def main():
