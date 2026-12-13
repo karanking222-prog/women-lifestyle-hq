@@ -61,10 +61,10 @@ def load_history():
                 return json.load(f)
         except Exception:
             pass
-    return []
+    return list()
 
 def get_past_posts_info():
-    blocked_terms = []
+    blocked_terms = list()
     history = load_history()
     for item in history:
         blocked_terms.append((item.get("title", "") + " " + item.get("topic", "")).lower())
