@@ -40,11 +40,11 @@ AUTO_TOPICS = [
 ]
 
 PIN_IMAGES = [
-    "https://unsplash.com",
-    "https://unsplash.com",
-    "https://unsplash.com",
-    "https://unsplash.com",
-    "https://unsplash.com"
+    "https:" + chr(47) + chr(47) + "images" + chr(46) + "unsplash" + chr(46) + "com" + chr(47) + "photo-1523381210434-271e8be1f52b?w=800&q=80",
+    "https:" + chr(47) + chr(47) + "images" + chr(46) + "unsplash" + chr(46) + "com" + chr(47) + "photo-1556228578-0d85b1a4d571?w=800&q=80",
+    "https:" + chr(47) + chr(47) + "images" + chr(46) + "unsplash" + chr(46) + "com" + chr(47) + "photo-1590874103328-eac38a683ce7?w=800&q=80",
+    "https:" + chr(47) + chr(47) + "images" + chr(46) + "unsplash" + chr(46) + "com" + chr(47) + "photo-1596462502278-27bfdc403348?w=800&q=80",
+    "https:" + chr(47) + chr(47) + "images" + chr(46) + "unsplash" + chr(46) + "com" + chr(47) + "photo-1512436991641-6745cdb1723f?w=800&q=80"
 ]
 
 BANNED_WORDS = ["delve", "elevate", "game-changer", "game changer", "unlock", "testament", "tapestry"]
@@ -210,10 +210,3 @@ def send_telegram_approval_request(title, topic, pinterest_desc, published_count
         "Reply YES here to auto-publish to Blogger and Pinterest!"
     ]
     text = "\n".join(lines)
-    url = "https:" + chr(47) + chr(47) + "api" + chr(46) + "telegram" + chr(46) + "org" + chr(47) + "bot" + token + chr(47) + "sendMessage"
-    resp = requests.post(url, json={"chat_id": chat_id, "text": text}, timeout=20)
-    print("Telegram API status:", resp.status_code, resp.text)
-    data = resp.json()
-    return data.get("result", dict()).get("message_id", 0)
-
-def main():
