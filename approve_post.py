@@ -94,5 +94,4 @@ def main():
     else:
         print("Still waiting for YES reply in Telegram.")
 
-if __name__ == "__main__":
-    main()
+main()
