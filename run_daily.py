@@ -4,13 +4,11 @@ import io
 import json
 import random
 import smtplib
-import datetime
 import urllib.parse
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import requests
 
-# Built-in 60+ High-Converting Topics for Indian Women (Under ₹999)
 AUTO_TOPICS = [
     "Breathable pure cotton nightwear sets for humid Indian nights",
     "Lightweight water-resistant office tote bags under ₹999",
@@ -176,10 +174,12 @@ Rules:
         raw = generate_with_groq(prompt, groq_key)
 
     raw = raw.strip()
-    if raw.startswith("```"):
-        raw = raw.split("\n", 1)[1]
+    if raw.startswith("```json"):
+        raw = raw[7:]
+    elif raw.startswith("```"):
+        raw = raw[3:]
     if raw.endswith("```"):
-        raw = raw.rsplit("```", 1)[0]
+        raw = raw[:-3]
 
     parsed = json.loads(raw.strip())
     parsed["title"] = clean_banned_words(parsed["title"])
@@ -230,3 +230,5 @@ def send_telegram_alert(title, topic, pinterest_desc, published_count, enable_af
 
 
 def main():
+    blocked_terms, published_count = get_logs_info()
+    topic = pick_fresh_topic(blocked_terms)
