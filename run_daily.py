@@ -82,28 +82,45 @@ def build_amazon_url(query, tag, enable_affiliate):
 def generate_text(prompt):
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    base_gem = "https:" + chr(47) + chr(47) + "generativelanguage" + chr(46) + "googleapis" + chr(46) + "com" + chr(47) + "v1beta"
 
     if gemini_key:
-        for model_name in ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.0-flash-lite"]:
-            try:
-                url = "https:" + chr(47) + chr(47) + "generativelanguage" + chr(46) + "googleapis" + chr(46) + "com" + chr(47) + "v1beta" + chr(47) + "models" + chr(47) + model_name + ":generateContent?key=" + gemini_key
+        try:
+            models_to_try = ["models/gemini-4-hydrogen", "models/gemini-3.5-flash-lite", "models/gemini-4-neon"]
+            list_r = requests.get(base_gem + chr(47) + "models?key=" + gemini_key, timeout=20)
+            if list_r.status_code == 200:
+                live = [m["name"] for m in list_r.json().get("models", list()) if "generateContent" in m.get("supportedGenerationMethods", list()) and "image" not in m["name"] and "tts" not in m["name"] and "live" not in m["name"]]
+                if live:
+                    models_to_try = live[:5] + models_to_try
+            for full_name in models_to_try:
+                url = base_gem + chr(47) + full_name + ":generateContent?key=" + gemini_key
                 r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=45)
                 if r.status_code == 200:
+                    print("Success using Gemini model:", full_name)
                     return r.json()["candidates"][0]["content"]["parts"][0]["text"]
-                print("Gemini " + model_name + " status:", r.status_code, r.text[:150])
-            except Exception as e:
-                print("Gemini error:", e)
+                print("Gemini " + full_name + " status:", r.status_code)
+        except Exception as e:
+            print("Gemini error:", e)
 
     if groq_key:
-        for g_model in ["llama-3.1-8b-instant", "llama3-70b-8192", "mixtral-8x7b-32768"]:
-            try:
-                url = "https:" + chr(47) + chr(47) + "api" + chr(46) + "groq" + chr(46) + "com" + chr(47) + "openai" + chr(47) + "v1" + chr(47) + "chat" + chr(47) + "completions"
-                r = requests.post(url, headers={"Authorization": "Bearer " + groq_key}, json={"model": g_model, "messages": [{"role": "user", "content": prompt}]}, timeout=45)
+        base_groq = "https:" + chr(47) + chr(47) + "api" + chr(46) + "groq" + chr(46) + "com" + chr(47) + "openai" + chr(47) + "v1"
+        headers = {"Authorization": "Bearer " + groq_key}
+        try:
+            g_models = ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
+            gl_r = requests.get(base_groq + chr(47) + "models", headers=headers, timeout=20)
+            if gl_r.status_code == 200:
+                glive = [m["id"] for m in gl_r.json().get("data", list()) if "whisper" not in m["id"] and "guard" not in m["id"] and "orpheus" not in m["id"]]
+                if glive:
+                    g_models = glive[:5] + g_models
+            for gm in g_models:
+                r = requests.post(base_groq + chr(47) + "chat" + chr(47) + "completions", headers=headers, json={"model": gm, "messages": [{"role": "user", "content": prompt}]}, timeout=45)
                 if r.status_code == 200:
+                    print("Success using Groq model:", gm)
                     return r.json()["choices"][0]["message"]["content"]
-                print("Groq " + g_model + " status:", r.status_code, r.text[:150])
-            except Exception as e:
-                print("Groq error:", e)
+                print("Groq " + gm + " status:", r.status_code)
+        except Exception as e:
+            print("Groq error:", e)
+
     raise RuntimeError("Both Gemini and Groq API calls failed. Check API keys in GitHub Secrets.")
 
 def generate_post(topic, recent_titles, l1, l2, l3, enable_affiliate):
@@ -150,8 +167,3 @@ def main():
     print("Telegram API status:", resp.status_code, resp.text)
     msg_id = resp.json().get("result", dict()).get("message_id", 0)
 
-    with open("pending_post.json", "w", encoding="utf-8") as f:
-        json.dump({"status": "pending", "prompt_message_id": msg_id, "title": post["title"], "topic": topic, "html_body": post["html_body"]}, f, ensure_ascii=False, indent=2)
-    print("Saved pending_post.json!")
-
-main()
