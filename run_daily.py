@@ -51,20 +51,22 @@ def get_history():
     return blocked, count, history
 
 def call_ai(prompt):
-    gem_key = os.environ.get("GEMINI_API_KEY", "").strip()
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    gem_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if groq_key:
         try:
             base_g = "https:" + chr(47) + chr(47) + "api" + chr(46) + "groq" + chr(46) + "com" + chr(47) + "openai" + chr(47) + "v1"
             hdr = {"Authorization": "Bearer " + groq_key}
             gl = requests.get(base_g + chr(47) + "models", headers=hdr, timeout=15)
-            g_models = [m["id"] for m in gl.json().get("data", list()) if "llama" in m["id"] or "qwen" in m["id"]] if gl.status_code == 200 else ["llama-3.3-70b-versatile"]
-            for gm in g_models[:4]:
+            g_models = [m["id"] for m in gl.json().get("data", list()) if ("llama" in m["id"] or "qwen" in m["id"] or "gpt-oss" in m["id"]) and "guard" not in m["id"] and "whisper" not in m["id"]] if gl.status_code == 200 else ["llama-3.3-70b-versatile"]
+            for gm in g_models[:5]:
                 try:
-                    r = requests.post(base_g + chr(47) + "chat" + chr(47) + "completions", headers=hdr, json={"model": gm, "messages": [{"role": "user", "content": prompt}]}, timeout=25)
+                    r = requests.post(base_g + chr(47) + "chat" + chr(47) + "completions", headers=hdr, json={"model": gm, "messages": [{"role": "user", "content": prompt}], "response_format": {"type": "json_object"}}, timeout=25)
                     if r.status_code == 200:
-                        print("AI used:", gm)
-                        return r.json()["choices"][0]["message"]["content"]
+                        txt = r.json()["choices"][0]["message"]["content"]
+                        if '"title"' in txt:
+                            print("AI used:", gm)
+                            return txt
                 except Exception as e:
                     print("Groq model skipped:", gm, e)
         except Exception as e:
@@ -73,20 +75,14 @@ def call_ai(prompt):
     if gem_key:
         try:
             base = "https:" + chr(47) + chr(47) + "generativelanguage" + chr(46) + "googleapis" + chr(46) + "com" + chr(47) + "v1beta"
-            models = ["models/gemini-2.5-flash-lite", "models/gemini-2.5-flash"]
-            lr = requests.get(base + chr(47) + "models?key=" + gem_key, timeout=15)
-            if lr.status_code == 200:
-                live = [m["name"] for m in lr.json().get("models", list()) if "generateContent" in m.get("supportedGenerationMethods", list()) and "flash-lite" in m["name"]]
-                if live:
-                    models = live[:3] + models
-            for m in models:
+            for m in ["models/gemini-2.5-flash-lite", "models/gemini-2.5-flash"]:
                 try:
                     r = requests.post(base + chr(47) + m + ":generateContent?key=" + gem_key, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25)
                     if r.status_code == 200:
                         print("AI used:", m)
                         return r.json()["candidates"][0]["content"]["parts"][0]["text"]
                 except Exception as e:
-                    print("Gemini model skipped:", m, e)
+                    print("Gemini skipped:", m, e)
         except Exception as e:
             print("Gemini error:", e)
     raise RuntimeError("No working AI model found.")
@@ -111,7 +107,8 @@ def main():
     post = json.loads(raw)
     for w in ["delve", "elevate", "game-changer", "game changer", "unlock", "testament", "tapestry"]:
         for k in post:
-            post[k] = post[k].replace(w, "improve").replace(w.capitalize(), "Improve")
+            if isinstance(post[k], str):
+                post[k] = post[k].replace(w, "improve").replace(w.capitalize(), "Improve")
 
     img = '<p><img src="' + random.choice(IMAGES) + '" alt="' + post["title"] + '" style="max-width:100%;height:auto;border-radius:8px;" /></p>\n'
     post["html_body"] = img + post["html_body"]
