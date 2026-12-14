@@ -1,16 +1,8 @@
-import os, json, re, random, datetime, base64, urllib.request, urllib.parse
+import os, json, re, random, datetime, subprocess, sys, urllib.request, urllib.parse
 
-def u(b):
-    return base64.b64decode(b).decode()
-
-UA = {"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"}
-GROQ_URL = u("aHR0cHM6Ly9hcGkuZ3JvcS5jb20vb3BlbmFpL3YxL2NoYXQvY29tcGxldGlvbnM=")
-GEM_BASE = u("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy8=")
-TG_BASE = u("aHR0cHM6Ly9hcGkudGVsZWdyYW0ub3JnL2JvdA==")
-MYN_BASE = u("aHR0cHM6Ly93d3cubXludHJhLmNvbS8=")
-NYK_BASE = u("aHR0cHM6Ly93d3cubnlrYWFmYXNoaW9uLmNvbS9jYXRhbG9nc2VhcmNoL3Jlc3VsdD9xPQ==")
-FLP_BASE = u("aHR0cHM6Ly93d3cuZmxpcGthcnQuY29tL3NlYXJjaD9xPQ==")
-AMZ_BASE = u("aHR0cHM6Ly93d3cuYW1hem9uLmluL3M/az0=")
+subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "google-genai", "groq"])
+from google import genai
+from groq import Groq
 
 TOPICS = [
     ("Breathable cotton-linen dupattas for daily office commutes under 999", "cotton linen dupatta"),
@@ -49,32 +41,29 @@ def call_ai(topic):
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     if groq_key:
         try:
-            body = json.dumps({"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}], "response_format": {"type": "json_object"}}).encode()
-            req = urllib.request.Request(GROQ_URL, data=body, headers=dict(UA, Authorization="Bearer " + groq_key))
-            res = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
-            return json.loads(res["choices"][0]["message"]["content"])
+            c = Groq(api_key=groq_key)
+            r = c.chat.completions.create(model="llama-3.3-70b-versatile", messages=[{"role": "user", "content": prompt}], response_format={"type": "json_object"})
+            return json.loads(r.choices[0].message.content)
         except Exception as e:
             print("Groq skipped:", e)
     gem_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    for m in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
+    c = genai.Client(api_key=gem_key)
+    for m in ["gemini-2.5-flash", "gemini-2.5-flash-lite"]:
         try:
-            url = f"{GEM_BASE}{m}:generateContent?key={gem_key}"
-            body = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}}).encode()
-            req = urllib.request.Request(url, data=body, headers=UA)
-            res = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
-            return json.loads(res["candidates"][0]["content"]["parts"][0]["text"])
+            r = c.models.generate_content(model=m, contents=prompt, config={"response_mime_type": "application/json"})
+            return json.loads(r.text)
         except Exception as e:
             print(m, "skipped:", e)
     raise RuntimeError("All AI models failed")
 
 def build_links(kw, post_num):
     q = urllib.parse.quote_plus(kw)
-    myntra = MYN_BASE + kw.replace(" ", "-")
-    nykaa = NYK_BASE + q
-    flipkart = FLP_BASE + q
+    myntra = f"https://myntra.com{kw.replace(' ', '-')}"
+    nykaa = f"https://nykaafashion.com{q}"
+    flipkart = f"https://flipkart.com{q}"
     tag = os.environ.get("AMAZON_TAG", "").strip()
     if post_num >= 11 and tag and "yourtag" not in tag:
-        amz = f"{AMZ_BASE}{q}&tag={tag}"
+        amz = f"https://amazon.in{q}&tag={tag}"
         return (
             f'<p><strong>Compare prices under ₹999:</strong> <a href="{amz}">Check on Amazon India</a> | '
             f'<a href="{myntra}">Browse on Myntra</a> | <a href="{nykaa}">Explore on Nykaa Fashion</a></p>'
@@ -108,7 +97,8 @@ def main():
     )
     tok, cid = os.environ["TG_BOT_TOKEN"].strip(), os.environ["TG_CHAT_ID"].strip()
     msg = f"📝 *Post #{post_num} Ready ({today})*\n\n*{title}*\n\nLinks: Myntra, Nykaa, Flipkart\n\nReply *YES* to publish live to Pothigai Edit."
-    req = urllib.request.Request(f"{TG_BASE}{tok}/sendMessage", data=json.dumps({"chat_id": cid, "text": msg, "parse_mode": "Markdown"}).encode(), headers=UA)
+    tg_url = f"https://telegram.org{tok}/sendMessage"
+    req = urllib.request.Request(tg_url, data=json.dumps({"chat_id": cid, "text": msg, "parse_mode": "Markdown"}).encode(), headers={"Content-Type": "application/json"})
     res = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
     with open("pending_post.json", "w", encoding="utf-8") as f:
         json.dump({"status": "pending", "date": today, "topic": topic, "title": title, "html": html, "prompt_message_id": res["result"]["message_id"]}, f, indent=2)
