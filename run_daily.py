@@ -2,6 +2,7 @@ import os, json, re, random, datetime, urllib.request, urllib.parse
 
 DOT, SL = chr(46), chr(47)
 HTTPS = "https:" + SL + SL
+UA = {"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"}
 TOPICS = [
     ("Breathable cotton-linen dupattas for daily office commutes under 999", "cotton linen dupatta"),
     ("Anti-chafing cotton thigh bands and shorts for humid Indian summers", "cotton anti chafing shorts"),
@@ -41,17 +42,23 @@ def call_ai(topic):
         try:
             url = HTTPS + "api" + DOT + "groq" + DOT + "com" + SL + "openai" + SL + "v1" + SL + "chat" + SL + "completions"
             body = json.dumps({"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}], "response_format": {"type": "json_object"}}).encode()
-            req = urllib.request.Request(url, data=body, headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"})
+            hdrs = dict(UA, Authorization=f"Bearer {groq_key}")
+            req = urllib.request.Request(url, data=body, headers=hdrs)
             res = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
             return json.loads(res["choices"][0]["message"]["content"])
-        except Exception:
-            pass
+        except Exception as e:
+            print("Groq skipped:", e)
     gem_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    url = HTTPS + "generativelanguage" + DOT + "googleapis" + DOT + "com" + SL + "v1beta" + SL + "models" + SL + "gemini-2.5-flash:generateContent?key=" + gem_key
-    body = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}}).encode()
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-    res = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
-    return json.loads(res["candidates"][0]["content"]["parts"][0]["text"])
+    for m in ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]:
+        try:
+            url = HTTPS + "generativelanguage" + DOT + "googleapis" + DOT + "com" + SL + "v1beta" + SL + "models" + SL + m + ":generateContent?key=" + gem_key
+            body = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}}).encode()
+            req = urllib.request.Request(url, data=body, headers=UA)
+            res = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
+            return json.loads(res["candidates"][0]["content"]["parts"][0]["text"])
+        except Exception as e:
+            print(m, "skipped:", e)
+    raise RuntimeError("All AI models failed")
 
 def build_links(kw, post_num):
     q = urllib.parse.quote_plus(kw)
@@ -96,7 +103,7 @@ def main():
     tok, cid = os.environ["TG_BOT_TOKEN"], os.environ["TG_CHAT_ID"]
     msg = f"📝 *Post #{post_num} Ready ({today})*\n\n*{title}*\n\nLinks: Myntra, Nykaa, Flipkart\n\nReply *YES* to publish live to Pothigai Edit."
     tg_url = HTTPS + "api" + DOT + "telegram" + DOT + "org" + SL + "bot" + tok + SL + "sendMessage"
-    req = urllib.request.Request(tg_url, data=json.dumps({"chat_id": cid, "text": msg, "parse_mode": "Markdown"}).encode(), headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(tg_url, data=json.dumps({"chat_id": cid, "text": msg, "parse_mode": "Markdown"}).encode(), headers=UA)
     res = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
     with open("pending_post.json", "w", encoding="utf-8") as f:
         json.dump({"status": "pending", "date": today, "topic": topic, "title": title, "html": html, "prompt_message_id": res["result"]["message_id"]}, f, indent=2)
