@@ -38,16 +38,18 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
-          if [ "${{ github.event.schedule }}" = "30 3 * * *" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          TODAY_IST=$(TZ='Asia/Kolkata' date +%Y-%m-%d)
+          HOUR_IST=$(TZ='Asia/Kolkata' date +%H)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             if [ ! -s pending_post.json ] || grep -q '"published"' pending_post.json; then
               python run_daily.py
             else
               python approve_post.py
             fi
-          else
-            if [ -s pending_post.json ]; then
-              python approve_post.py
-            fi
+          elif [ "$HOUR_IST" -ge 9 ] && { [ ! -s pending_post.json ] || grep -q '"published"' pending_post.json; } && ! grep -q "$TODAY_IST" history.json 2>/dev/null; then
+            python run_daily.py
+          elif [ -s pending_post.json ] && ! grep -q '"published"' pending_post.json; then
+            python approve_post.py
           fi
 
       - name: Save state and memory
