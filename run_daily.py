@@ -12,20 +12,21 @@ MYN_HOST = host("moc.artnym.www")
 NYK_HOST = host("moc.noihsafaakyn.www")
 FLP_HOST = host("moc.trakpilf.www")
 AMZ_HOST = host("ni.nozama.www")
+IMG_HOST = host("moc.hsalpsnu.segami")
 
 TOPICS = [
-    ("Breathable cotton-linen dupattas for daily office commutes under 999", "cotton linen dupatta"),
-    ("Anti-chafing cotton thigh bands and shorts for humid Indian summers", "cotton anti chafing shorts"),
-    ("Lightweight block-print cotton tote bags for everyday work carry under 999", "cotton tote bag women"),
-    ("Sweat-wicking cotton ankle socks for long walking commutes under 499", "cotton ankle socks women"),
-    ("Unlined breathable cotton camisoles for layering under sheer kurtis", "pure cotton camisole women"),
-    ("Wide-brim foldable cotton sun hats for harsh Indian afternoon commutes", "cotton sun hat women"),
-    ("Soft mulmul cotton scarves for sun and dust protection on two-wheelers", "mulmul cotton scarf"),
-    ("Minimalist sweat-resistant everyday watch straps for humid weather", "silicone nylon watch strap women"),
-    ("Breathable bamboo-cotton handkerchiefs and face towels for oily skin", "bamboo cotton face towel"),
-    ("Comfortable cushioned flat sandals for monsoon and daily office walks under 999", "women flat sandals daily wear"),
-    ("Pure cotton nightsuits with pockets for hot Indian summer nights under 999", "pure cotton night suit women"),
-    ("Lightweight canvas crossbody slings for hands-free errands under 799", "canvas crossbody bag women")
+    ("Breathable cotton-linen dupattas for daily office commutes under 999", "cotton linen dupatta", "photo-1610030469983-98e550d6193c?w=900"),
+    ("Anti-chafing cotton thigh bands and shorts for humid Indian summers", "cotton anti chafing shorts", "photo-1523381210434-271e8be1f52b?w=900"),
+    ("Lightweight block-print cotton tote bags for everyday work carry under 999", "cotton tote bag women", "photo-1590874103328-eac38a683ce7?w=900"),
+    ("Sweat-wicking cotton ankle socks for long walking commutes under 499", "cotton ankle socks women", "photo-1586350977771-b3b0abd50c82?w=900"),
+    ("Unlined breathable cotton camisoles for layering under sheer kurtis", "pure cotton camisole women", "photo-1515886657613-9f3515b0c78f?w=900"),
+    ("Wide-brim foldable cotton sun hats for harsh Indian afternoon commutes", "cotton sun hat women", "photo-1521369909029-2afed882baee?w=900"),
+    ("Soft mulmul cotton scarves for sun and dust protection on two-wheelers", "mulmul cotton scarf", "photo-1584917865442-de89df76afd3?w=900"),
+    ("Minimalist sweat-resistant everyday watch straps for humid weather", "silicone nylon watch strap women", "photo-1524592094714-0f0654e20314?w=900"),
+    ("Breathable bamboo-cotton handkerchiefs and face towels for oily skin", "bamboo cotton face towel", "photo-1616627561950-9f746e330187?w=900"),
+    ("Comfortable cushioned flat sandals for monsoon and daily office walks under 999", "women flat sandals daily wear", "photo-1543163521-1bf539c55dd2?w=900"),
+    ("Pure cotton nightsuits with pockets for hot Indian summer nights under 999", "pure cotton night suit women", "photo-1583743814966-8936f5b7be1a?w=900"),
+    ("Lightweight canvas crossbody slings for hands-free errands under 799", "canvas crossbody bag women", "photo-1548036328-c9fa89d128fa?w=900")
 ]
 BANNED = ["delve", "elevate", "game-changer", "game changer", "unlock", "tapestry", "testament"]
 
@@ -87,12 +88,13 @@ def main():
     history = load_json("history.json", [])
     used = {h.get("topic", "") for h in history}
     choices = [t for t in TOPICS if t[0] not in used] or TOPICS
-    topic, kw = random.choice(choices)
+    topic, kw, img = random.choice(choices)
     data = call_ai(topic)
     post_num = len(history) + 1
     title = clean_text(data["title"])
     items = "".join(f"<li>{clean_text(i)}</li>" for i in data.get("checklist", []))
     html = (
+        f'<p><img src="{IMG_HOST}/{img}" alt="{title}" style="width:100%;max-height:420px;object-fit:cover;border-radius:8px;" /></p>'
         f"<p>{clean_text(data['intro'])}</p>"
         f"<h3>1. {clean_text(data['tip1_h'])}</h3><p>{clean_text(data['tip1_b'])}</p>"
         f"<h3>2. {clean_text(data['tip2_h'])}</h3><p>{clean_text(data['tip2_b'])}</p>"
@@ -107,6 +109,6 @@ def main():
     req = urllib.request.Request(f"{TG_HOST}/bot{tok}/sendMessage", data=json.dumps({"chat_id": cid, "text": msg, "parse_mode": "Markdown"}).encode(), headers={"Content-Type": "application/json"})
     res = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
     with open("pending_post.json", "w", encoding="utf-8") as f:
-        json.dump({"status": "pending", "date": today, "topic": topic, "title": title, "html": html, "prompt_message_id": res["result"]["message_id"]}, f, indent=2)
+        json.dump({"status": "pending", "date": today, "topic": topic, "title": title, "html_body": html, "prompt_message_id": res["result"]["message_id"]}, f, indent=2)
 
 main()
