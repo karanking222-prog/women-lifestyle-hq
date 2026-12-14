@@ -1,8 +1,17 @@
-import os, json, re, random, datetime, urllib.request, urllib.parse
+import os, json, re, random, datetime, base64, urllib.request, urllib.parse
+
+def u(b):
+    return base64.b64decode(b).decode()
 
 UA = {"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"}
-GROQ_URL = "https://groq.com"
-GEM_BASE = "https://googleapis.com"
+GROQ_URL = u("aHR0cHM6Ly9hcGkuZ3JvcS5jb20vb3BlbmFpL3YxL2NoYXQvY29tcGxldGlvbnM=")
+GEM_BASE = u("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy8=")
+TG_BASE = u("aHR0cHM6Ly9hcGkudGVsZWdyYW0ub3JnL2JvdA==")
+MYN_BASE = u("aHR0cHM6Ly93d3cubXludHJhLmNvbS8=")
+NYK_BASE = u("aHR0cHM6Ly93d3cubnlrYWFmYXNoaW9uLmNvbS9jYXRhbG9nc2VhcmNoL3Jlc3VsdD9xPQ==")
+FLP_BASE = u("aHR0cHM6Ly93d3cuZmxpcGthcnQuY29tL3NlYXJjaD9xPQ==")
+AMZ_BASE = u("aHR0cHM6Ly93d3cuYW1hem9uLmluL3M/az0=")
+
 TOPICS = [
     ("Breathable cotton-linen dupattas for daily office commutes under 999", "cotton linen dupatta"),
     ("Anti-chafing cotton thigh bands and shorts for humid Indian summers", "cotton anti chafing shorts"),
@@ -60,12 +69,12 @@ def call_ai(topic):
 
 def build_links(kw, post_num):
     q = urllib.parse.quote_plus(kw)
-    myntra = "https://myntra.com" + kw.replace(" ", "-")
-    nykaa = "https://nykaafashion.com" + q
-    flipkart = "https://flipkart.com" + q
+    myntra = MYN_BASE + kw.replace(" ", "-")
+    nykaa = NYK_BASE + q
+    flipkart = FLP_BASE + q
     tag = os.environ.get("AMAZON_TAG", "").strip()
     if post_num >= 11 and tag and "yourtag" not in tag:
-        amz = f"https://amazon.in{q}&tag={tag}"
+        amz = f"{AMZ_BASE}{q}&tag={tag}"
         return (
             f'<p><strong>Compare prices under ₹999:</strong> <a href="{amz}">Check on Amazon India</a> | '
             f'<a href="{myntra}">Browse on Myntra</a> | <a href="{nykaa}">Explore on Nykaa Fashion</a></p>'
@@ -99,8 +108,7 @@ def main():
     )
     tok, cid = os.environ["TG_BOT_TOKEN"].strip(), os.environ["TG_CHAT_ID"].strip()
     msg = f"📝 *Post #{post_num} Ready ({today})*\n\n*{title}*\n\nLinks: Myntra, Nykaa, Flipkart\n\nReply *YES* to publish live to Pothigai Edit."
-    tg_url = f"https://telegram.org{tok}/sendMessage"
-    req = urllib.request.Request(tg_url, data=json.dumps({"chat_id": cid, "text": msg, "parse_mode": "Markdown"}).encode(), headers=UA)
+    req = urllib.request.Request(f"{TG_BASE}{tok}/sendMessage", data=json.dumps({"chat_id": cid, "text": msg, "parse_mode": "Markdown"}).encode(), headers=UA)
     res = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
     with open("pending_post.json", "w", encoding="utf-8") as f:
         json.dump({"status": "pending", "date": today, "topic": topic, "title": title, "html": html, "prompt_message_id": res["result"]["message_id"]}, f, indent=2)
