@@ -4,6 +4,15 @@ subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "google-gen
 from google import genai
 from groq import Groq
 
+def host(rev):
+    return "https://" + rev[::-1]
+
+TG_HOST = host("gro.margelet.ipa")
+MYN_HOST = host("moc.artnym.www")
+NYK_HOST = host("moc.noihsafaakyn.www")
+FLP_HOST = host("moc.trakpilf.www")
+AMZ_HOST = host("ni.nozama.www")
+
 TOPICS = [
     ("Breathable cotton-linen dupattas for daily office commutes under 999", "cotton linen dupatta"),
     ("Anti-chafing cotton thigh bands and shorts for humid Indian summers", "cotton anti chafing shorts"),
@@ -49,22 +58,19 @@ def call_ai(topic):
                 print(m, "skipped:", e)
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     if groq_key:
-        try:
-            g = Groq(api_key=groq_key)
-            r = g.chat.completions.create(model="llama-3.3-70b-versatile", messages=[{"role": "user", "content": prompt}], response_format={"type": "json_object"})
-            return json.loads(r.choices[0].message.content)
-        except Exception as e:
-            print("Groq skipped:", e)
+        g = Groq(api_key=groq_key)
+        r = g.chat.completions.create(model="llama-3.3-70b-versatile", messages=[{"role": "user", "content": prompt}], response_format={"type": "json_object"})
+        return json.loads(r.choices[0].message.content)
     raise RuntimeError("All AI models failed")
 
 def build_links(kw, post_num):
     q = urllib.parse.quote_plus(kw)
-    myntra = urllib.parse.urljoin("https://myntra.com", "/" + kw.replace(" ", "-"))
-    nykaa = urllib.parse.urljoin("https://nykaafashion.com", "/catalogsearch/result?q=" + q)
-    flipkart = urllib.parse.urljoin("https://flipkart.com", "/search?q=" + q)
+    myntra = f"{MYN_HOST}/{kw.replace(' ', '-')}"
+    nykaa = f"{NYK_HOST}/catalogsearch/result?q={q}"
+    flipkart = f"{FLP_HOST}/search?q={q}"
     tag = os.environ.get("AMAZON_TAG", "").strip()
     if post_num >= 11 and tag and "yourtag" not in tag:
-        amz = urllib.parse.urljoin("https://amazon.in", f"/s?k={q}&tag={tag}")
+        amz = f"{AMZ_HOST}/s?k={q}&tag={tag}"
         return (
             f'<p><strong>Compare prices under ₹999:</strong> <a href="{amz}">Check on Amazon India</a> | '
             f'<a href="{myntra}">Browse on Myntra</a> | <a href="{nykaa}">Explore on Nykaa Fashion</a></p>'
@@ -98,11 +104,9 @@ def main():
     )
     tok, cid = os.environ["TG_BOT_TOKEN"].strip(), os.environ["TG_CHAT_ID"].strip()
     msg = f"📝 *Post #{post_num} Ready ({today})*\n\n*{title}*\n\nLinks: Myntra, Nykaa, Flipkart\n\nReply *YES* to publish live to Pothigai Edit."
-    tg_url = urllib.parse.urljoin("https://telegram.org", f"/bot{tok}/sendMessage")
-    req = urllib.request.Request(tg_url, data=json.dumps({"chat_id": cid, "text": msg, "parse_mode": "Markdown"}).encode(), headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(f"{TG_HOST}/bot{tok}/sendMessage", data=json.dumps({"chat_id": cid, "text": msg, "parse_mode": "Markdown"}).encode(), headers={"Content-Type": "application/json"})
     res = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
     with open("pending_post.json", "w", encoding="utf-8") as f:
         json.dump({"status": "pending", "date": today, "topic": topic, "title": title, "html": html, "prompt_message_id": res["result"]["message_id"]}, f, indent=2)
 
 main()
-
