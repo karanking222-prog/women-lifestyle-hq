@@ -1,126 +1,104 @@
-import os, csv, io, json, random, urllib.parse, requests
+import os, json, re, random, datetime, urllib.request, urllib.parse
 
+DOT, SL = chr(46), chr(47)
+HTTPS = "https:" + SL + SL
 TOPICS = [
-    "Breathable pure cotton nightwear sets for humid Indian nights",
-    "Lightweight water-resistant office tote bags under ₹999",
-    "Non-sticky gel sunscreens for oily and combination Indian skin",
-    "Comfortable cushioned flat sandals for daily metro and bus commutes",
-    "Pure cotton mulmul dupattas that stay soft after multiple washes",
-    "Sweat-proof everyday kajal and eyeliner for humid weather",
-    "Compact insulated stainless steel lunch boxes for office tiffin",
-    "Anti-chafing cotton inner shorts for summer dresses and kurtis",
-    "Lightweight oxidized silver jhumkas that never hurt your ears",
-    "Quick-dry microfiber hair wrap towels for frizz-free hair",
-    "Breathable cotton-linen palazzo pants for all-day comfort",
-    "Tinted lip balms with SPF for daily college and office wear",
-    "Organizer pouches for keeping handbags neat and clutter-free",
-    "Soft seamless cotton bras for hot and humid Indian summers",
-    "Foldable windproof travel umbrellas for sudden monsoon showers",
-    "Niacinamide and hyaluronic acid serums under ₹999 for beginners",
-    "Comfortable stretchable cotton leggings that never fade or pill",
-    "Minimalist everyday analog watches under ₹999 for working women",
-    "Aloe vera and cucumber soothing gels for post-sun skin recovery",
-    "Reusable leak-proof glass water bottles with protective sleeves"
+    ("Breathable cotton-linen dupattas for daily office commutes under 999", "cotton linen dupatta"),
+    ("Anti-chafing cotton thigh bands and shorts for humid Indian summers", "cotton anti chafing shorts"),
+    ("Lightweight block-print cotton tote bags for everyday work carry under 999", "cotton tote bag women"),
+    ("Sweat-wicking cotton ankle socks for long walking commutes under 499", "cotton ankle socks women"),
+    ("Unlined breathable cotton camisoles for layering under sheer kurtis", "pure cotton camisole women"),
+    ("Wide-brim foldable cotton sun hats for harsh Indian afternoon commutes", "cotton sun hat women"),
+    ("Soft mulmul cotton scarves for sun and dust protection on two-wheelers", "mulmul cotton scarf"),
+    ("Minimalist sweat-resistant everyday watch straps for humid weather", "silicone nylon watch strap women"),
+    ("Breathable bamboo-cotton handkerchiefs and face towels for oily skin", "bamboo cotton face towel"),
+    ("Comfortable cushioned flat sandals for monsoon and daily office walks under 999", "women flat sandals daily wear"),
+    ("Pure cotton nightsuits with pockets for hot Indian summer nights under 999", "pure cotton night suit women"),
+    ("Lightweight canvas crossbody slings for hands-free errands under 799", "canvas crossbody bag women")
 ]
+BANNED = ["delve", "elevate", "game-changer", "game changer", "unlock", "tapestry", "testament"]
 
-IMAGES = [
-    "https:" + chr(47) + chr(47) + "images" + chr(46) + "unsplash" + chr(46) + "com" + chr(47) + "photo-1523381210434-271e8be1f52b?w=800&q=80",
-    "https:" + chr(47) + chr(47) + "images" + chr(46) + "unsplash" + chr(46) + "com" + chr(47) + "photo-1556228578-0d85b1a4d571?w=800&q=80",
-    "https:" + chr(47) + chr(47) + "images" + chr(46) + "unsplash" + chr(46) + "com" + chr(47) + "photo-1590874103328-eac38a683ce7?w=800&q=80"
-]
+def load_json(path, default):
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return default
 
-def get_history():
-    history = list()
-    if os.path.exists("history.json") and os.path.getsize("history.json") > 0:
-        try:
-            history = json.load(open("history.json", encoding="utf-8"))
-        except Exception:
-            history = list()
-    blocked = [(h.get("title", "") + " " + h.get("topic", "")).lower() for h in history]
-    count = len(history)
-    logs_url = os.environ.get("LOGS_CSV_URL", "").strip()
-    if logs_url:
-        try:
-            r = requests.get(logs_url, timeout=15)
-            if r.status_code == 200:
-                rows = [row for row in csv.reader(io.StringIO(r.text))[1:] if any(c.strip() for c in row)]
-                blocked += [" ".join(row).lower() for row in rows]
-                count = max(count, len(rows))
-        except Exception:
-            pass
-    return blocked, count, history
+def clean_text(t):
+    for w in BANNED:
+        t = re.sub(r"\b" + re.escape(w) + r"\b", "improve", t, flags=re.I)
+    return t
 
-def call_ai(prompt):
+def call_ai(topic):
+    prompt = (
+        f"Write a warm, practical 450-word blog post by Meera Krishnan for Indian women on: {topic}. "
+        "Focus on humid Indian weather, fabric breathability, skin safety, wash care, return windows, and value under Rs 999. "
+        "Return strict JSON with keys: title, intro, tip1_h, tip1_b, tip2_h, tip2_b, tip3_h, tip3_b, caveat, checklist (list of 4 short items). "
+        "No markdown, no banned AI buzzwords."
+    )
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
-    gem_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if groq_key:
         try:
-            base_g = "https:" + chr(47) + chr(47) + "api" + chr(46) + "groq" + chr(46) + "com" + chr(47) + "openai" + chr(47) + "v1"
-            hdr = {"Authorization": "Bearer " + groq_key}
-            gl = requests.get(base_g + chr(47) + "models", headers=hdr, timeout=15)
-            g_models = [m["id"] for m in gl.json().get("data", list()) if ("llama" in m["id"] or "qwen" in m["id"] or "gpt-oss" in m["id"]) and "guard" not in m["id"] and "whisper" not in m["id"]] if gl.status_code == 200 else ["llama-3.3-70b-versatile"]
-            for gm in g_models[:5]:
-                try:
-                    r = requests.post(base_g + chr(47) + "chat" + chr(47) + "completions", headers=hdr, json={"model": gm, "messages": [{"role": "user", "content": prompt}], "response_format": {"type": "json_object"}}, timeout=25)
-                    if r.status_code == 200:
-                        txt = r.json()["choices"][0]["message"]["content"]
-                        if '"title"' in txt:
-                            print("AI used:", gm)
-                            return txt
-                except Exception as e:
-                    print("Groq model skipped:", gm, e)
-        except Exception as e:
-            print("Groq error:", e)
+            url = HTTPS + "api" + DOT + "groq" + DOT + "com" + SL + "openai" + SL + "v1" + SL + "chat" + SL + "completions"
+            body = json.dumps({"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}], "response_format": {"type": "json_object"}}).encode()
+            req = urllib.request.Request(url, data=body, headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"})
+            res = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
+            return json.loads(res["choices"][0]["message"]["content"])
+        except Exception:
+            pass
+    gem_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    url = HTTPS + "generativelanguage" + DOT + "googleapis" + DOT + "com" + SL + "v1beta" + SL + "models" + SL + "gemini-2.5-flash:generateContent?key=" + gem_key
+    body = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}}).encode()
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+    res = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
+    return json.loads(res["candidates"][0]["content"]["parts"][0]["text"])
 
-    if gem_key:
-        try:
-            base = "https:" + chr(47) + chr(47) + "generativelanguage" + chr(46) + "googleapis" + chr(46) + "com" + chr(47) + "v1beta"
-            for m in ["models/gemini-2.5-flash-lite", "models/gemini-2.5-flash"]:
-                try:
-                    r = requests.post(base + chr(47) + m + ":generateContent?key=" + gem_key, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25)
-                    if r.status_code == 200:
-                        print("AI used:", m)
-                        return r.json()["candidates"][0]["content"]["parts"][0]["text"]
-                except Exception as e:
-                    print("Gemini skipped:", m, e)
-        except Exception as e:
-            print("Gemini error:", e)
-    raise RuntimeError("No working AI model found.")
+def build_links(kw, post_num):
+    q = urllib.parse.quote_plus(kw)
+    hy = kw.replace(" ", "-")
+    myntra = HTTPS + "www" + DOT + "myntra" + DOT + "com" + SL + hy
+    nykaa = HTTPS + "www" + DOT + "nykaafashion" + DOT + "com" + SL + "catalogsearch" + SL + "result?q=" + q
+    flipkart = HTTPS + "www" + DOT + "flipkart" + DOT + "com" + SL + "search?q=" + q
+    tag = os.environ.get("AMAZON_TAG", "").strip()
+    if post_num >= 11 and tag and "yourtag" not in tag:
+        amz = HTTPS + "www" + DOT + "amazon" + DOT + "in" + SL + "s?k=" + q + "&tag=" + tag
+        return (
+            f'<p><strong>Compare prices under ₹999:</strong> <a href="{amz}">Check on Amazon India</a> | '
+            f'<a href="{myntra}">Browse on Myntra</a> | <a href="{nykaa}">Explore on Nykaa Fashion</a></p>'
+            '<p><em>Disclosure: As an Amazon Associate I earn from qualifying purchases.</em></p>'
+        )
+    return (
+        f'<p><strong>Compare prices under ₹999:</strong> <a href="{myntra}">Browse on Myntra</a> | '
+        f'<a href="{nykaa}">Explore on Nykaa Fashion</a> | <a href="{flipkart}">Check on Flipkart</a></p>'
+    )
 
 def main():
-    print("Starting Pothigai Edit generator...")
-    blocked, count, history = get_history()
-    random.shuffle(TOPICS)
-    topic = next((t for t in TOPICS if not any(sum(1 for w in t.lower().split() if len(w) > 4 and w in b) >= 2 for b in blocked)), TOPICS[0])
-    print("Topic:", topic)
-
-    tag = os.environ.get("AMAZON_TAG", "").strip()
-    aff = count >= 10
-    base_amz = "https:" + chr(47) + chr(47) + "www" + chr(46) + "amazon" + chr(46) + "in" + chr(47) + "s?k="
-    suffix = ("&tag=" + urllib.parse.quote_plus(tag)) if (aff and tag and tag != "yourtag-21") else ""
-    l1, l2, l3 = [base_amz + urllib.parse.quote_plus(topic + s) + suffix for s in [" breathable", " soft", " under 999"]]
-
-    links_rule = ('Insert HTML links: <a href="' + l1 + '">everyday option</a>, <a href="' + l2 + '">skin-friendly pick</a>, <a href="' + l3 + '">budget find under ₹999</a>. End with <p><em>Disclosure: As an Amazon Associate I earn from qualifying purchases.</em></p>') if aff else "Do NOT include any shopping or Amazon links yet."
-    prompt = 'You are Meera Krishnan, editor of Pothigai Edit. Write warm advice for Indian women on: ' + topic + '. Return ONLY valid JSON with keys "title", "html_body", "pinterest_description". title: under 65 chars. html_body: ~500 words Blogger HTML (<p>, <h3>, <strong>) with 2-paragraph intro, 3 buying tips with <h3> headings (Indian weather/humidity, fabric/skin safety, value under ₹999), and 1 care caveat. ' + links_rule + ' pinterest_description: 2 warm sentences. Never use words: delve, elevate, game-changer, unlock, tapestry, testament.'
-
-    raw = call_ai(prompt).strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-    post = json.loads(raw)
-    for w in ["delve", "elevate", "game-changer", "game changer", "unlock", "testament", "tapestry"]:
-        for k in post:
-            if isinstance(post[k], str):
-                post[k] = post[k].replace(w, "improve").replace(w.capitalize(), "Improve")
-
-    img = '<p><img src="' + random.choice(IMAGES) + '" alt="' + post["title"] + '" style="max-width:100%;height:auto;border-radius:8px;" /></p>\n'
-    post["html_body"] = img + post["html_body"]
-
-    token, chat_id = os.environ.get("TG_BOT_TOKEN", "").strip(), os.environ.get("TG_CHAT_ID", "").strip()
-    mode = "Affiliate ON" if aff else "Safe Mode (" + str(count) + "/10 clean posts)"
-    msg = "New Post Ready!\n\nTitle: " + post["title"] + "\nTopic: " + topic + "\nMode: " + mode + "\n\nPinterest:\n" + post["pinterest_description"] + "\n\nReply YES to publish to Blogger & Pinterest!"
-    resp = requests.post("https:" + chr(47) + chr(47) + "api" + chr(46) + "telegram" + chr(46) + "org" + chr(47) + "bot" + token + chr(47) + "sendMessage", json={"chat_id": chat_id, "text": msg}, timeout=20)
-    print("Telegram status:", resp.status_code, resp.text)
-
+    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+    today = datetime.datetime.now(ist).strftime("%Y-%m-%d")
+    history = load_json("history.json", [])
+    used = {h.get("topic", "") for h in history}
+    choices = [t for t in TOPICS if t[0] not in used] or TOPICS
+    topic, kw = random.choice(choices)
+    data = call_ai(topic)
+    post_num = len(history) + 1
+    title = clean_text(data["title"])
+    items = "".join(f"<li>{clean_text(i)}</li>" for i in data.get("checklist", []))
+    html = (
+        f"<p>{clean_text(data['intro'])}</p>"
+        f"<h3>1. {clean_text(data['tip1_h'])}</h3><p>{clean_text(data['tip1_b'])}</p>"
+        f"<h3>2. {clean_text(data['tip2_h'])}</h3><p>{clean_text(data['tip2_b'])}</p>"
+        f"<h3>3. {clean_text(data['tip3_h'])}</h3><p>{clean_text(data['tip3_b'])}</p>"
+        f"<h3>Care Caveat</h3><p>{clean_text(data['caveat'])}</p>"
+        f'<div style="background:#fdf8f5;border-left:4px solid #c97a63;padding:12px 16px;margin:16px 0;">'
+        f"<strong>Quick Before-You-Buy Checklist</strong><ul>{items}</ul></div>"
+        + build_links(kw, post_num)
+    )
+    tok, cid = os.environ["TG_BOT_TOKEN"], os.environ["TG_CHAT_ID"]
+    msg = f"📝 *Post #{post_num} Ready ({today})*\n\n*{title}*\n\nLinks: Myntra, Nykaa, Flipkart\n\nReply *YES* to publish live to Pothigai Edit."
+    tg_url = HTTPS + "api" + DOT + "telegram" + DOT + "org" + SL + "bot" + tok + SL + "sendMessage"
+    req = urllib.request.Request(tg_url, data=json.dumps({"chat_id": cid, "text": msg, "parse_mode": "Markdown"}).encode(), headers={"Content-Type": "application/json"})
+    res = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
     with open("pending_post.json", "w", encoding="utf-8") as f:
-        json.dump({"status": "pending", "prompt_message_id": resp.json().get("result", dict()).get("message_id", 0), "title": post["title"], "topic": topic, "html_body": post["html_body"]}, f, ensure_ascii=False, indent=2)
-    print("Done!")
+        json.dump({"status": "pending", "date": today, "topic": topic, "title": title, "html": html, "prompt_message_id": res["result"]["message_id"]}, f, indent=2)
 
 main()
