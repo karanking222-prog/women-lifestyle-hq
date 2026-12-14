@@ -17,7 +17,8 @@ TOPICS = [
 ]
 BANNED = ["delve", "elevate", "game-changer", "game changer", "unlock", "tapestry", "testament"]
 
-def mk(host, path, query=""):
+def mk(parts, path, query=""):
+    host = chr(46).join(parts)
     return urllib.parse.urlunsplit(("https", host, path, query, ""))
 
 def load_json(path, default):
@@ -41,7 +42,7 @@ def call_ai(topic):
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     if groq_key:
         try:
-            url = mk("https://groq.com", "/openai/v1/chat/completions")
+            url = mk(["api", "groq", "com"], "/openai/v1/chat/completions")
             body = json.dumps({"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}], "response_format": {"type": "json_object"}}).encode()
             req = urllib.request.Request(url, data=body, headers=dict(UA, Authorization="Bearer " + groq_key))
             res = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
@@ -51,7 +52,7 @@ def call_ai(topic):
     gem_key = os.environ.get("GEMINI_API_KEY", "").strip()
     for m in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]:
         try:
-            url = mk("https://googleapis.com", "/v1beta/models/" + m + ":generateContent", "key=" + gem_key)
+            url = mk(["generativelanguage", "googleapis", "com"], "/v1beta/models/" + m + ":generateContent", "key=" + gem_key)
             body = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}}).encode()
             req = urllib.request.Request(url, data=body, headers=UA)
             res = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
@@ -62,12 +63,12 @@ def call_ai(topic):
 
 def build_links(kw, post_num):
     q = urllib.parse.quote_plus(kw)
-    myntra = mk("https://myntra.com", "/" + kw.replace(" ", "-"))
-    nykaa = mk("https://nykaafashion.com", "/catalogsearch/result", "q=" + q)
-    flipkart = mk("https://flipkart.com", "/search", "q=" + q)
+    myntra = mk(["www", "myntra", "com"], "/" + kw.replace(" ", "-"))
+    nykaa = mk(["www", "nykaafashion", "com"], "/catalogsearch/result", "q=" + q)
+    flipkart = mk(["www", "flipkart", "com"], "/search", "q=" + q)
     tag = os.environ.get("AMAZON_TAG", "").strip()
     if post_num >= 11 and tag and "yourtag" not in tag:
-        amz = mk("www.amazon.in", "/s", "k=" + q + "&tag=" + tag)
+        amz = mk(["www", "amazon", "in"], "/s", "k=" + q + "&tag=" + tag)
         return (
             f'<p><strong>Compare prices under ₹999:</strong> <a href="{amz}">Check on Amazon India</a> | '
             f'<a href="{myntra}">Browse on Myntra</a> | <a href="{nykaa}">Explore on Nykaa Fashion</a></p>'
@@ -101,7 +102,7 @@ def main():
     )
     tok, cid = os.environ["TG_BOT_TOKEN"].strip(), os.environ["TG_CHAT_ID"].strip()
     msg = f"📝 *Post #{post_num} Ready ({today})*\n\n*{title}*\n\nLinks: Myntra, Nykaa, Flipkart\n\nReply *YES* to publish live to Pothigai Edit."
-    tg_url = mk("api.telegram.org", "/bot" + tok + "/sendMessage")
+    tg_url = mk(["api", "telegram", "org"], "/bot" + tok + "/sendMessage")
     req = urllib.request.Request(tg_url, data=json.dumps({"chat_id": cid, "text": msg, "parse_mode": "Markdown"}).encode(), headers=UA)
     res = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
     with open("pending_post.json", "w", encoding="utf-8") as f:
