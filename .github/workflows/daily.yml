@@ -1,62 +1,43 @@
 name: Daily Pothigai Edit Automation
-
 on:
   schedule:
-    - cron: '30 3 * * *'
+    - cron: '30 1 * * *'
     - cron: '*/15 * * * *'
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
-  run-blog-agent:
+  run:
     runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Kolkata
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      SMTP_USER: ${{ secrets.SMTP_USER }}
+      SMTP_PASS: ${{ secrets.SMTP_PASS }}
+      SMTP_FROM: ${{ secrets.SMTP_FROM }}
+      BLOGGER_DRAFT_EMAIL: ${{ secrets.BLOGGER_DRAFT_EMAIL }}
+      TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+      TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+      AMAZON_TAG: ${{ secrets.AMAZON_TAG }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Install dependencies
-        run: pip install requests
-
-      - name: Generate Draft or Check Telegram Approval
-        env:
-          AMAZON_TAG: ${{ secrets.AMAZON_TAG }}
-          BLOGGER_DRAFT_EMAIL: ${{ secrets.BLOGGER_DRAFT_EMAIL }}
-          CONTROL_CSV_URL: ${{ secrets.CONTROL_CSV_URL }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          LOGS_CSV_URL: ${{ secrets.LOGS_CSV_URL }}
-          SMTP_FROM: ${{ secrets.SMTP_FROM }}
-          SMTP_PASS: ${{ secrets.SMTP_PASS }}
-          SMTP_USER: ${{ secrets.SMTP_USER }}
-          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+      - name: Run Generator or Approver
         run: |
-          TODAY_IST=$(TZ='Asia/Kolkata' date +%Y-%m-%d)
-          HOUR_IST=$(TZ='Asia/Kolkata' date +%H)
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ ! -s pending_post.json ] || grep -q '"published"' pending_post.json; then
-              python run_daily.py
-            else
-              python approve_post.py
-            fi
-          elif [ "$HOUR_IST" -ge 9 ] && { [ ! -s pending_post.json ] || grep -q '"published"' pending_post.json; } && ! grep -q "$TODAY_IST" history.json 2>/dev/null; then
-            python run_daily.py
-          elif [ -s pending_post.json ] && ! grep -q '"published"' pending_post.json; then
+          TODAY=$(date +%Y-%m-%d)
+          HOUR=$(date +%H)
+          if grep -q '"pending"' pending_post.json 2>/dev/null; then
             python approve_post.py
+          elif [ "$HOUR" -ge 07 ] && ! grep -q "$TODAY" history.json 2>/dev/null; then
+            python run_daily.py
           fi
-
-      - name: Save state and memory
+      - name: Commit State
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@https://github.com"
-          [ -s pending_post.json ] && git add pending_post.json || true
-          [ -s history.json ] && git add history.json || true
-          git diff --staged --quiet || git commit -m "Update pending post and history"
+          git config user.name "github-actions"
+          git config user.email "actions@localhost"
+          git add -A
+          git diff --staged --quiet || git commit -m "Update state"
           git push
