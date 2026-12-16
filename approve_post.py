@@ -1,9 +1,13 @@
 import os
+import sys
+import subprocess
 import json
 import smtplib
 import datetime
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+
+subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "requests"])
 import requests
 
 def send_to_blogger(title, html_body):
