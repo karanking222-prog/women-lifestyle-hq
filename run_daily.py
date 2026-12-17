@@ -26,7 +26,7 @@ TOPICS = [
     ("Lightweight canvas crossbody slings for hands-free errands under 799", "canvas crossbody bag women", f"{PEX_HOST}/1152077/pexels-photo-1152077.jpeg?auto=compress&cs=tinysrgb&w=900"),
     ("Handloom cotton straight-fit office kurtas under 999 for all-day comfort", "handloom cotton kurta women", f"{PEX_HOST}/6311387/pexels-photo-6311387.jpeg?auto=compress&cs=tinysrgb&w=900"),
     ("Breathable cotton palazzo pants with deep pockets under 799", "cotton palazzo pants women", f"{PEX_HOST}/4210866/pexels-photo-4210866.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Compact UV-protection foldable umbrellas for sudden monsoon showers under 699", "compact foldable umbrella", f"{PEX_HOST}/1445696/pexels-photo-1445696.jpeg?auto=compress&cs=tinysrgb&w=900"),
+    ("Compact UV-protection foldable umbrellas for sudden monsoon showers under 699", "compact foldable umbrella", f"{PEX_HOST}/1556707/pexels-photo-1556707.jpeg?auto=compress&cs=tinysrgb&w=900"),
     ("Non-tarnish minimalist daily-wear stud earrings for sensitive ears under 499", "minimalist gold stud earrings", f"{PEX_HOST}/2783873/pexels-photo-2783873.jpeg?auto=compress&cs=tinysrgb&w=900"),
     ("Leak-proof insulated stainless steel water bottles for office bags under 799", "insulated steel water bottle", f"{PEX_HOST}/4210339/pexels-photo-4210339.jpeg?auto=compress&cs=tinysrgb&w=900"),
     ("Soft cotton hair scrunchies and claw clips that prevent breakage under 399", "cotton hair scrunchies", f"{PEX_HOST}/3755706/pexels-photo-3755706.jpeg?auto=compress&cs=tinysrgb&w=900")
