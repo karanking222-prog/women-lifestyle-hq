@@ -16,17 +16,20 @@ PEX_HOST = host("moc.slexep.segami") + "/photos"
 
 TOPICS = [
     ("Breathable cotton-linen dupattas for daily office commutes under 999", "cotton linen dupatta", f"{PEX_HOST}/6311392/pexels-photo-6311392.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Anti-chafing cotton thigh bands and shorts for humid Indian summers", "cotton anti chafing shorts", f"{PEX_HOST}/4210866/pexels-photo-4210866.jpeg?auto=compress&cs=tinysrgb&w=900"),
     ("Lightweight block-print cotton tote bags for everyday work carry under 999", "cotton tote bag women", f"{PEX_HOST}/4068314/pexels-photo-4068314.jpeg?auto=compress&cs=tinysrgb&w=900"),
     ("Sweat-wicking cotton ankle socks for long walking commutes under 499", "cotton ankle socks women", f"{PEX_HOST}/6311612/pexels-photo-6311612.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Unlined breathable cotton camisoles for layering under sheer kurtis", "pure cotton camisole women", f"{PEX_HOST}/6311387/pexels-photo-6311387.jpeg?auto=compress&cs=tinysrgb&w=900"),
     ("Wide-brim foldable cotton sun hats for harsh Indian afternoon commutes", "cotton sun hat women", f"{PEX_HOST}/1078973/pexels-photo-1078973.jpeg?auto=compress&cs=tinysrgb&w=900"),
     ("Soft mulmul cotton scarves for sun and dust protection on two-wheelers", "mulmul cotton scarf", f"{PEX_HOST}/3755706/pexels-photo-3755706.jpeg?auto=compress&cs=tinysrgb&w=900"),
     ("Minimalist sweat-resistant everyday watch straps for humid weather", "silicone nylon watch strap women", f"{PEX_HOST}/2783873/pexels-photo-2783873.jpeg?auto=compress&cs=tinysrgb&w=900"),
     ("Breathable bamboo-cotton handkerchiefs and face towels for oily skin", "bamboo cotton face towel", f"{PEX_HOST}/4210339/pexels-photo-4210339.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Comfortable cushioned flat sandals for monsoon and daily office walks under 999", "women flat sandals daily wear", f"{PEX_HOST}/1445696/pexels-photo-1445696.jpeg?auto=compress&cs=tinysrgb&w=900"),
     ("Pure cotton nightsuits with pockets for hot Indian summer nights under 999", "pure cotton night suit women", f"{PEX_HOST}/6311579/pexels-photo-6311579.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Lightweight canvas crossbody slings for hands-free errands under 799", "canvas crossbody bag women", f"{PEX_HOST}/1152077/pexels-photo-1152077.jpeg?auto=compress&cs=tinysrgb&w=900")
+    ("Lightweight canvas crossbody slings for hands-free errands under 799", "canvas crossbody bag women", f"{PEX_HOST}/1152077/pexels-photo-1152077.jpeg?auto=compress&cs=tinysrgb&w=900"),
+    ("Handloom cotton straight-fit office kurtas under 999 for all-day comfort", "handloom cotton kurta women", f"{PEX_HOST}/6311387/pexels-photo-6311387.jpeg?auto=compress&cs=tinysrgb&w=900"),
+    ("Breathable cotton palazzo pants with deep pockets under 799", "cotton palazzo pants women", f"{PEX_HOST}/4210866/pexels-photo-4210866.jpeg?auto=compress&cs=tinysrgb&w=900"),
+    ("Compact UV-protection foldable umbrellas for sudden monsoon showers under 699", "compact foldable umbrella", f"{PEX_HOST}/1445696/pexels-photo-1445696.jpeg?auto=compress&cs=tinysrgb&w=900"),
+    ("Non-tarnish minimalist daily-wear stud earrings for sensitive ears under 499", "minimalist gold stud earrings", f"{PEX_HOST}/2783873/pexels-photo-2783873.jpeg?auto=compress&cs=tinysrgb&w=900"),
+    ("Leak-proof insulated stainless steel water bottles for office bags under 799", "insulated steel water bottle", f"{PEX_HOST}/4210339/pexels-photo-4210339.jpeg?auto=compress&cs=tinysrgb&w=900"),
+    ("Soft cotton hair scrunchies and claw clips that prevent breakage under 399", "cotton hair scrunchies", f"{PEX_HOST}/3755706/pexels-photo-3755706.jpeg?auto=compress&cs=tinysrgb&w=900")
 ]
 BANNED = ["delve", "elevate", "game-changer", "game changer", "unlock", "tapestry", "testament"]
 
