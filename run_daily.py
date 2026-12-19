@@ -16,21 +16,21 @@ WIKI_API = host("gro.aidemikiw.snommoc") + "/w/api.php"
 FALLBACK_IMG = host("gro.aidemikiw.daolpu") + "/wikipedia/commons/thumb/a/a3/Cotton_fabric.jpg/900px-Cotton_fabric.jpg"
 
 TOPICS = [
-    ("Breathable cotton-linen dupattas for daily office commutes under 999", "cotton dupatta scarf", "cotton scarf"),
-    ("Lightweight block-print cotton tote bags for everyday work carry under 999", "canvas tote bag", "tote bag"),
+    ("Breathable cotton-linen dupattas for daily office commutes under 999", "cotton dupatta", "cotton scarf"),
+    ("Lightweight block-print cotton tote bags for everyday work carry under 999", "tote bag", "tote bag"),
     ("Sweat-wicking cotton ankle socks for long walking commutes under 499", "cotton socks", "socks"),
     ("Wide-brim foldable cotton sun hats for harsh Indian afternoon commutes", "sun hat", "sun hat"),
     ("Soft mulmul cotton scarves for sun and dust protection on two-wheelers", "cotton scarf", "scarf"),
-    ("Minimalist sweat-resistant everyday watch straps for humid weather", "wristwatch strap", "wristwatch"),
-    ("Breathable bamboo-cotton handkerchiefs and face towels for oily skin", "cotton towel", "towel"),
-    ("Pure cotton nightsuits with pockets for hot Indian summer nights under 999", "cotton pajamas", "cotton fabric"),
-    ("Lightweight canvas crossbody slings for hands-free errands under 799", "shoulder handbag", "handbag"),
-    ("Handloom cotton straight-fit office kurtas under 999 for all-day comfort", "cotton kurta", "handloom fabric"),
-    ("Breathable cotton palazzo pants with deep pockets under 799", "wide leg trousers", "cotton trousers"),
+    ("Minimalist sweat-resistant everyday watch straps for humid weather", "watch strap", "wristwatch"),
+    ("Breathable bamboo-cotton handkerchiefs and face towels for oily skin", "face towel", "towel"),
+    ("Pure cotton nightsuits with pockets for hot Indian summer nights under 999", "cotton nightsuit", "cotton pajamas"),
+    ("Lightweight canvas crossbody slings for hands-free errands under 799", "sling bag", "handbag"),
+    ("Handloom cotton straight-fit office kurtas under 999 for all-day comfort", "cotton kurta", "cotton kurta"),
+    ("Breathable cotton palazzo pants with deep pockets under 799", "cotton palazzo", "wide leg trousers"),
     ("Compact UV-protection foldable umbrellas for sudden monsoon showers under 699", "folding umbrella", "umbrella"),
     ("Non-tarnish minimalist daily-wear stud earrings for sensitive ears under 499", "stud earrings", "earrings"),
-    ("Leak-proof insulated stainless steel water bottles for office bags under 799", "stainless steel water bottle", "water bottle"),
-    ("Soft cotton hair scrunchies and claw clips that prevent breakage under 399", "hair scrunchie", "hair clip")
+    ("Leak-proof insulated stainless steel water bottles for office bags under 799", "steel water bottle", "water bottle"),
+    ("Soft cotton hair scrunchies and claw clips that prevent breakage under 399", "hair scrunchies", "hair scrunchie")
 ]
 
 BANNED = ["delve", "elevate", "game-changer", "game changer", "unlock", "tapestry", "testament"]
@@ -101,8 +101,8 @@ def call_ai(topic, blocked_titles):
     prompt = (
         f"Write a warm, practical 450-word blog post by Meera Krishnan for Indian women on: {topic}. "
         "Focus on humid Indian weather, fabric breathability, skin safety, wash care, return windows, and value under Rs 999. "
-        "Return strict JSON with keys: title, search_kw (2-3 word Amazon/Myntra product search phrase), "
-        "image_query (2 concrete English nouns for the exact physical item photo, e.g. 'stud earrings' or 'steel water bottle'), "
+        "Return strict JSON with keys: title, search_kw (STRICTLY 2 simple words for Amazon/Myntra search, e.g. 'stud earrings' or 'cotton kurta'), "
+        "image_query (2 concrete English nouns for the exact physical item photo, e.g. 'stud earrings' or 'water bottle'), "
         "intro, tip1_h, tip1_b, tip2_h, tip2_b, tip3_h, tip3_b, caveat, checklist (list of 4 short items). "
         "No markdown, no banned AI buzzwords." + avoid_note
     )
@@ -130,7 +130,7 @@ def generate_fresh_topic(blocked_topics):
     prompt = (
         "Suggest 1 fresh, practical everyday lifestyle, skincare, haircare, home organization, or cotton fashion topic "
         "under Rs 999 for Indian women in warm/humid cities. Return strict JSON with keys: "
-        "topic (12-16 words), search_kw (2-3 word shopping keyword), image_query (2 concrete nouns for a clean object photo). "
+        "topic (12-16 words), search_kw (STRICTLY 2 simple words for shopping search), image_query (2 concrete nouns for a clean object photo). "
         "Avoid these already-covered topics: " + "; ".join(blocked_topics[-30:])
     )
     gem_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -152,11 +152,12 @@ def generate_fresh_topic(blocked_topics):
         )
         d = json.loads(r.choices[0].message.content)
         return d["topic"], d["search_kw"], d["image_query"]
-    return ("Breathable organic cotton face masks and headbands for humid city commutes under 499", "cotton headband", "cotton headband")
+    return ("Breathable organic cotton headbands for humid city commutes under 499", "cotton headband", "headband")
 
 def build_links(kw, post_num):
-    q = urllib.parse.quote_plus(kw)
-    myntra = f"{MYN_HOST}/{kw.replace(' ', '-')}"
+    short_kw = " ".join(kw.strip().split()[:2])
+    q = urllib.parse.quote_plus(short_kw)
+    myntra = f"{MYN_HOST}/{short_kw.replace(' ', '-')}"
     nykaa = f"{NYK_HOST}/catalogsearch/result?q={q}"
     flipkart = f"{FLP_HOST}/search?q={q}"
     tag = os.environ.get("AMAZON_TAG", "").strip()
@@ -198,5 +199,3 @@ def main():
     if choices:
         topic, kw, fallback_img_q = random.choice(choices)
     else:
-        topic, kw, fallback_img_q = generate_fresh_topic(used_topics)
-
