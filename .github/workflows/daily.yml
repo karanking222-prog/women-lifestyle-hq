@@ -30,7 +30,19 @@ jobs:
           BLOGGER_DRAFT_EMAIL: ${{ secrets.BLOGGER_DRAFT_EMAIL }}
         run: python approve_post.py
 
+      - name: Check IST schedule window (07:00 AM IST)
+        id: time_gate
+        run: |
+          IST_HOUR=$(TZ='Asia/Kolkata' date +%H)
+          echo "Current IST Hour: $IST_HOUR"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$IST_HOUR" -ge 7 ]; then
+            echo "run_gen=true" >> $GITHUB_OUTPUT
+          else
+            echo "run_gen=false" >> $GITHUB_OUTPUT
+          fi
+
       - name: Generate daily Pothigai Edit post
+        if: steps.time_gate.outputs.run_gen == 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
