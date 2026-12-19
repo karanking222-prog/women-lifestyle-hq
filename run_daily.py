@@ -190,6 +190,10 @@ def main():
         print("Already published today.")
         return
 
+    if os.environ.get("CAN_GENERATE", "true").strip().lower() != "true":
+        print("Outside IST schedule window.")
+        return
+
     history = load_json("history.json", [])
     used_topics = [h.get("topic", "") for h in history]
     used_titles = [h.get("title", "") for h in history]
