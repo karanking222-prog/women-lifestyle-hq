@@ -49,7 +49,7 @@ def check_telegram_approved(prompt_message_id):
                     return True
     return False
 
-def record_in_history(title, topic):
+def record_in_history(title, topic, image_url):
     history = list()
     if os.path.exists("history.json"):
         try:
@@ -58,10 +58,14 @@ def record_in_history(title, topic):
         except Exception:
             history = list()
 
+    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+    today_ist = datetime.datetime.now(ist).strftime("%Y-%m-%d")
+
     history.append({
-        "date": datetime.date.today().isoformat(),
+        "date": today_ist,
         "title": title,
-        "topic": topic
+        "topic": topic,
+        "image_url": image_url
     })
     with open("history.json", "w", encoding="utf-8") as f:
         json.dump(history, f, ensure_ascii=False, indent=2)
@@ -86,12 +90,16 @@ def main():
         with open("pending_post.json", "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
 
-        total_posts = record_in_history(data["title"], data.get("topic", ""))
+        total_posts = record_in_history(
+            data["title"],
+            data.get("topic", ""),
+            data.get("image_url", "")
+        )
         msg_lines = [
             "Published Live! (Post #" + str(total_posts) + ")",
             "",
             data["title"] + " is now live on Blogger and queued for Pinterest!",
-            "(Saved to memory so this topic will never repeat.)"
+            "(Saved to memory so this topic and image will never repeat.)"
         ]
         send_telegram_msg("\n".join(msg_lines))
         print("Approved, published, and saved to history!")
