@@ -12,25 +12,27 @@ MYN_HOST = host("moc.artnym.www")
 NYK_HOST = host("moc.noihsafaakyn.www")
 FLP_HOST = host("moc.trakpilf.www")
 AMZ_HOST = host("ni.nozama.www")
-PEX_HOST = host("moc.slexep.segami") + "/photos"
+WIKI_API = host("gro.aidemikiw.snommoc") + "/w/api.php"
+FALLBACK_IMG = host("gro.aidemikiw.daolpu") + "/wikipedia/commons/thumb/a/a3/Cotton_fabric.jpg/900px-Cotton_fabric.jpg"
 
 TOPICS = [
-    ("Breathable cotton-linen dupattas for daily office commutes under 999", "cotton linen dupatta", f"{PEX_HOST}/6311392/pexels-photo-6311392.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Lightweight block-print cotton tote bags for everyday work carry under 999", "cotton tote bag women", f"{PEX_HOST}/4068314/pexels-photo-4068314.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Sweat-wicking cotton ankle socks for long walking commutes under 499", "cotton ankle socks women", f"{PEX_HOST}/6311612/pexels-photo-6311612.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Wide-brim foldable cotton sun hats for harsh Indian afternoon commutes", "cotton sun hat women", f"{PEX_HOST}/1078973/pexels-photo-1078973.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Soft mulmul cotton scarves for sun and dust protection on two-wheelers", "mulmul cotton scarf", f"{PEX_HOST}/3755706/pexels-photo-3755706.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Minimalist sweat-resistant everyday watch straps for humid weather", "silicone nylon watch strap women", f"{PEX_HOST}/2783873/pexels-photo-2783873.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Breathable bamboo-cotton handkerchiefs and face towels for oily skin", "bamboo cotton face towel", f"{PEX_HOST}/4210339/pexels-photo-4210339.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Pure cotton nightsuits with pockets for hot Indian summer nights under 999", "pure cotton night suit women", f"{PEX_HOST}/6311579/pexels-photo-6311579.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Lightweight canvas crossbody slings for hands-free errands under 799", "canvas crossbody bag women", f"{PEX_HOST}/1152077/pexels-photo-1152077.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Handloom cotton straight-fit office kurtas under 999 for all-day comfort", "handloom cotton kurta women", f"{PEX_HOST}/6311387/pexels-photo-6311387.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Breathable cotton palazzo pants with deep pockets under 799", "cotton palazzo pants women", f"{PEX_HOST}/4210866/pexels-photo-4210866.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Compact UV-protection foldable umbrellas for sudden monsoon showers under 699", "compact foldable umbrella", f"{PEX_HOST}/1556707/pexels-photo-1556707.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Non-tarnish minimalist daily-wear stud earrings for sensitive ears under 499", "minimalist gold stud earrings", f"{PEX_HOST}/2783873/pexels-photo-2783873.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Leak-proof insulated stainless steel water bottles for office bags under 799", "insulated steel water bottle", f"{PEX_HOST}/4210339/pexels-photo-4210339.jpeg?auto=compress&cs=tinysrgb&w=900"),
-    ("Soft cotton hair scrunchies and claw clips that prevent breakage under 399", "cotton hair scrunchies", f"{PEX_HOST}/3755706/pexels-photo-3755706.jpeg?auto=compress&cs=tinysrgb&w=900")
+    ("Breathable cotton-linen dupattas for daily office commutes under 999", "cotton dupatta scarf", "cotton scarf"),
+    ("Lightweight block-print cotton tote bags for everyday work carry under 999", "canvas tote bag", "tote bag"),
+    ("Sweat-wicking cotton ankle socks for long walking commutes under 499", "cotton socks", "socks"),
+    ("Wide-brim foldable cotton sun hats for harsh Indian afternoon commutes", "sun hat", "sun hat"),
+    ("Soft mulmul cotton scarves for sun and dust protection on two-wheelers", "cotton scarf", "scarf"),
+    ("Minimalist sweat-resistant everyday watch straps for humid weather", "wristwatch strap", "wristwatch"),
+    ("Breathable bamboo-cotton handkerchiefs and face towels for oily skin", "cotton towel", "towel"),
+    ("Pure cotton nightsuits with pockets for hot Indian summer nights under 999", "cotton pajamas", "cotton fabric"),
+    ("Lightweight canvas crossbody slings for hands-free errands under 799", "shoulder handbag", "handbag"),
+    ("Handloom cotton straight-fit office kurtas under 999 for all-day comfort", "cotton kurta", "handloom fabric"),
+    ("Breathable cotton palazzo pants with deep pockets under 799", "wide leg trousers", "cotton trousers"),
+    ("Compact UV-protection foldable umbrellas for sudden monsoon showers under 699", "folding umbrella", "umbrella"),
+    ("Non-tarnish minimalist daily-wear stud earrings for sensitive ears under 499", "stud earrings", "earrings"),
+    ("Leak-proof insulated stainless steel water bottles for office bags under 799", "stainless steel water bottle", "water bottle"),
+    ("Soft cotton hair scrunchies and claw clips that prevent breakage under 399", "hair scrunchie", "hair clip")
 ]
+
 BANNED = ["delve", "elevate", "game-changer", "game changer", "unlock", "tapestry", "testament"]
 
 def load_json(path, default):
@@ -44,17 +46,70 @@ def clean_text(t):
         t = re.sub(r"\b" + re.escape(w) + r"\b", "improve", t, flags=re.I)
     return t
 
-def call_ai(topic):
+def is_url_alive(url):
+    if not url or not url.startswith("http"):
+        return False
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "PothigaiEditBot/1.0"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+def find_unique_image(primary_q, fallback_q, used_images):
+    bad_tokens = [".svg", ".pdf", ".tif", "logo", "icon", "map", "flag", "coat_of_arms", "diagram", "chart", "portrait", "headshot"]
+    for q in [primary_q, fallback_q, primary_q.split()[-1]]:
+        if not q:
+            continue
+        try:
+            params = urllib.parse.urlencode({
+                "action": "query",
+                "generator": "search",
+                "gsrsearch": f"filetype:bitmap {q}",
+                "gsrnamespace": "6",
+                "gsrlimit": "15",
+                "prop": "imageinfo",
+                "iiprop": "url|size",
+                "iiurlwidth": "900",
+                "format": "json"
+            })
+            req = urllib.request.Request(f"{WIKI_API}?{params}", headers={"User-Agent": "PothigaiEditBot/1.0"})
+            data = json.loads(urllib.request.urlopen(req, timeout=15).read().decode())
+            pages = data.get("query", {}).get("pages", {})
+            for p in pages.values():
+                ii = (p.get("imageinfo") or [{}])[0]
+                thumb = ii.get("thumburl") or ii.get("url", "")
+                w = int(ii.get("width", 0))
+                h = int(ii.get("height", 0))
+                low = thumb.lower()
+                if not thumb or thumb in used_images:
+                    continue
+                if any(b in low for b in bad_tokens):
+                    continue
+                if w < 500 or h < 300:
+                    continue
+                if is_url_alive(thumb):
+                    return thumb
+        except Exception as e:
+            print("Wiki search skip:", q, e)
+    return FALLBACK_IMG
+
+def call_ai(topic, blocked_titles):
+    avoid_note = ""
+    if blocked_titles:
+        avoid_note = " Do NOT repeat or closely imitate these recent titles: " + "; ".join(blocked_titles[-15:]) + "."
     prompt = (
         f"Write a warm, practical 450-word blog post by Meera Krishnan for Indian women on: {topic}. "
         "Focus on humid Indian weather, fabric breathability, skin safety, wash care, return windows, and value under Rs 999. "
-        "Return strict JSON with keys: title, intro, tip1_h, tip1_b, tip2_h, tip2_b, tip3_h, tip3_b, caveat, checklist (list of 4 short items). "
-        "No markdown, no banned AI buzzwords."
+        "Return strict JSON with keys: title, search_kw (2-3 word Amazon/Myntra product search phrase), "
+        "image_query (2 concrete English nouns for the exact physical item photo, e.g. 'stud earrings' or 'steel water bottle'), "
+        "intro, tip1_h, tip1_b, tip2_h, tip2_b, tip3_h, tip3_b, caveat, checklist (list of 4 short items). "
+        "No markdown, no banned AI buzzwords." + avoid_note
     )
     gem_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if gem_key:
         c = genai.Client(api_key=gem_key)
-        for m in ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview"]:
+        for m in ["gemini-2.5-flash", "gemini-2.5-flash-lite"]:
             try:
                 r = c.models.generate_content(model=m, contents=prompt, config={"response_mime_type": "application/json"})
                 return json.loads(r.text)
@@ -63,9 +118,41 @@ def call_ai(topic):
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     if groq_key:
         g = Groq(api_key=groq_key)
-        r = g.chat.completions.create(model="llama-3.3-70b-versatile", messages=[{"role": "user", "content": prompt}], response_format={"type": "json_object"})
+        r = g.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=[{"role": "user", "content": prompt}],
+            response_format={"type": "json_object"}
+        )
         return json.loads(r.choices[0].message.content)
     raise RuntimeError("All AI models failed")
+
+def generate_fresh_topic(blocked_topics):
+    prompt = (
+        "Suggest 1 fresh, practical everyday lifestyle, skincare, haircare, home organization, or cotton fashion topic "
+        "under Rs 999 for Indian women in warm/humid cities. Return strict JSON with keys: "
+        "topic (12-16 words), search_kw (2-3 word shopping keyword), image_query (2 concrete nouns for a clean object photo). "
+        "Avoid these already-covered topics: " + "; ".join(blocked_topics[-30:])
+    )
+    gem_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if gem_key:
+        try:
+            c = genai.Client(api_key=gem_key)
+            r = c.models.generate_content(model="gemini-2.5-flash", contents=prompt, config={"response_mime_type": "application/json"})
+            d = json.loads(r.text)
+            return d["topic"], d["search_kw"], d["image_query"]
+        except Exception as e:
+            print("Fresh topic Gemini skip:", e)
+    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    if groq_key:
+        g = Groq(api_key=groq_key)
+        r = g.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=[{"role": "user", "content": prompt}],
+            response_format={"type": "json_object"}
+        )
+        d = json.loads(r.choices[0].message.content)
+        return d["topic"], d["search_kw"], d["image_query"]
+    return ("Breathable organic cotton face masks and headbands for humid city commutes under 499", "cotton headband", "cotton headband")
 
 def build_links(kw, post_num):
     q = urllib.parse.quote_plus(kw)
@@ -75,8 +162,21 @@ def build_links(kw, post_num):
     tag = os.environ.get("AMAZON_TAG", "").strip()
     if post_num >= 11 and tag and "yourtag" not in tag:
         amz = f"{AMZ_HOST}/s?k={q}&tag={tag}"
-        return f'<p><strong>Compare prices under ₹999:</strong> <a href="{amz}">Check on Amazon India</a> | <a href="{myntra}">Browse on Myntra</a> | <a href="{nykaa}">Explore on Nykaa Fashion</a></p><p><em>Disclosure: As an Amazon Associate I earn from qualifying purchases.</em></p>'
-    return f'<p><strong>Compare prices under ₹999:</strong> <a href="{myntra}">Browse on Myntra</a> | <a href="{nykaa}">Explore on Nykaa Fashion</a> | <a href="{flipkart}">Check on Flipkart</a></p>'
+        html = (
+            f'<p><strong>Compare prices under ₹999:</strong> '
+            f'<a href="{amz}">Check on Amazon India</a> | '
+            f'<a href="{myntra}">Browse on Myntra</a> | '
+            f'<a href="{nykaa}">Explore on Nykaa Fashion</a></p>'
+            f'<p><em>Disclosure: As an Amazon Associate I earn from qualifying purchases.</em></p>'
+        )
+        return html, f"Amazon India ({tag}), Myntra, Nykaa"
+    html = (
+        f'<p><strong>Compare prices under ₹999:</strong> '
+        f'<a href="{myntra}">Browse on Myntra</a> | '
+        f'<a href="{nykaa}">Explore on Nykaa Fashion</a> | '
+        f'<a href="{flipkart}">Check on Flipkart</a></p>'
+    )
+    return html, "Myntra, Nykaa, Flipkart"
 
 def main():
     ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
@@ -90,28 +190,13 @@ def main():
         return
 
     history = load_json("history.json", [])
-    used_topics = {h.get("topic", "") for h in history}
-    choices = [t for t in TOPICS if t[0] not in used_topics] or TOPICS
-    topic, kw, img_url = random.choice(choices)
-    data = call_ai(topic)
-    post_num = len(history) + 1
-    title = clean_text(data["title"])
-    items = "".join(f"<li>{clean_text(i)}</li>" for i in data.get("checklist", []))
-    html = (
-        f'<p><img src="{img_url}" alt="{title}" style="width:100%;max-height:420px;object-fit:cover;border-radius:8px;" /></p>'
-        f"<p>{clean_text(data['intro'])}</p>"
-        f"<h3>1. {clean_text(data['tip1_h'])}</h3><p>{clean_text(data['tip1_b'])}</p>"
-        f"<h3>2. {clean_text(data['tip2_h'])}</h3><p>{clean_text(data['tip2_b'])}</p>"
-        f"<h3>3. {clean_text(data['tip3_h'])}</h3><p>{clean_text(data['tip3_b'])}</p>"
-        f"<h3>Care Caveat</h3><p>{clean_text(data['caveat'])}</p>"
-        f'<div style="background:#fdf8f5;border-left:4px solid #c97a63;padding:12px 16px;margin:16px 0;">'
-        f"<strong>Quick Before-You-Buy Checklist</strong><ul>{items}</ul></div>" + build_links(kw, post_num)
-    )
-    tok, cid = os.environ["TG_BOT_TOKEN"].strip(), os.environ["TG_CHAT_ID"].strip()
-    msg = f"📝 *Post #{post_num} Ready ({today})*\n\n*{title}*\n\nLinks: Myntra, Nykaa, Flipkart\n\nReply *YES* to publish live to Pothigai Edit."
-    req = urllib.request.Request(f"{TG_HOST}/bot{tok}/sendMessage", data=json.dumps({"chat_id": cid, "text": msg, "parse_mode": "Markdown"}).encode(), headers={"Content-Type": "application/json"})
-    res = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
-    with open("pending_post.json", "w", encoding="utf-8") as f:
-        json.dump({"status": "pending", "date": today, "topic": topic, "title": title, "image_url": img_url, "html_body": html, "prompt_message_id": res["result"]["message_id"]}, f, indent=2)
+    used_topics = [h.get("topic", "") for h in history]
+    used_titles = [h.get("title", "") for h in history]
+    used_images = {h.get("image_url", "") for h in history if h.get("image_url")}
 
-main()
+    choices = [t for t in TOPICS if t[0] not in set(used_topics)]
+    if choices:
+        topic, kw, fallback_img_q = random.choice(choices)
+    else:
+        topic, kw, fallback_img_q = generate_fresh_topic(used_topics)
+
