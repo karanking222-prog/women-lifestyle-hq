@@ -4,6 +4,11 @@ subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "google-gen
 from google import genai
 from groq import Groq
 
+LT, GT = chr(60), chr(62)
+def tag_el(name, inner, attrs=""):
+    sp = (" " + attrs) if attrs else ""
+    return f"{LT}{name}{sp}{GT}{inner}{LT}/{name}{GT}"
+
 def host(rev):
     return "https" + chr(58) + chr(47) + chr(47) + rev[::-1]
 
@@ -32,7 +37,6 @@ TOPICS = [
     ("Leak-proof insulated stainless steel water bottles for office bags under 799", "steel water bottle", "water bottle"),
     ("Soft cotton hair scrunchies and claw clips that prevent breakage under 399", "hair scrunchies", "hair scrunchie")
 ]
-
 BANNED = ["delve", "elevate", "game-changer", "game changer", "unlock", "tapestry", "testament"]
 
 def load_json(path, default):
@@ -63,41 +67,25 @@ def find_unique_image(primary_q, fallback_q, used_images):
             continue
         try:
             params = urllib.parse.urlencode({
-                "action": "query",
-                "generator": "search",
-                "gsrsearch": f"filetype:bitmap {q}",
-                "gsrnamespace": "6",
-                "gsrlimit": "15",
-                "prop": "imageinfo",
-                "iiprop": "url|size",
-                "iiurlwidth": "900",
-                "format": "json"
+                "action": "query", "generator": "search", "gsrsearch": f"filetype:bitmap {q}",
+                "gsrnamespace": "6", "gsrlimit": "15", "prop": "imageinfo",
+                "iiprop": "url|size", "iiurlwidth": "900", "format": "json"
             })
             req = urllib.request.Request(f"{WIKI_API}?{params}", headers={"User-Agent": "PothigaiEditBot/1.0"})
             data = json.loads(urllib.request.urlopen(req, timeout=15).read().decode())
-            pages = data.get("query", {}).get("pages", {})
-            for p in pages.values():
+            for p in data.get("query", {}).get("pages", {}).values():
                 ii = (p.get("imageinfo") or [{}])[0]
                 thumb = ii.get("thumburl") or ii.get("url", "")
-                w = int(ii.get("width", 0))
-                h = int(ii.get("height", 0))
-                low = thumb.lower()
-                if not thumb or thumb in used_images:
-                    continue
-                if any(b in low for b in bad_tokens):
-                    continue
-                if w < 500 or h < 300:
-                    continue
-                if is_url_alive(thumb):
-                    return thumb
+                w, h = int(ii.get("width", 0)), int(ii.get("height", 0))
+                if thumb and thumb not in used_images and not any(b in thumb.lower() for b in bad_tokens) and w >= 500 and h >= 300:
+                    if is_url_alive(thumb):
+                        return thumb
         except Exception as e:
-            print("Wiki search skip:", q, e)
+            print("Wiki skip:", q, e)
     return FALLBACK_IMG
 
 def call_ai(topic, blocked_titles):
-    avoid_note = ""
-    if blocked_titles:
-        avoid_note = " Do NOT repeat or closely imitate these recent titles: " + "; ".join(blocked_titles[-15:]) + "."
+    avoid_note = (" Do NOT repeat or closely imitate these recent titles: " + "; ".join(blocked_titles[-15:]) + ".") if blocked_titles else ""
     prompt = (
         f"Write a warm, practical 450-word blog post by Meera Krishnan for Indian women on: {topic}. "
         "Focus on humid Indian weather, fabric breathability, skin safety, wash care, return windows, and value under Rs 999. "
@@ -118,11 +106,7 @@ def call_ai(topic, blocked_titles):
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     if groq_key:
         g = Groq(api_key=groq_key)
-        r = g.chat.completions.create(
-            model="llama-3.3-70b-versatile",
-            messages=[{"role": "user", "content": prompt}],
-            response_format={"type": "json_object"}
-        )
+        r = g.chat.completions.create(model="llama-3.3-70b-versatile", messages=[{"role": "user", "content": prompt}], response_format={"type": "json_object"})
         return json.loads(r.choices[0].message.content)
     raise RuntimeError("All AI models failed")
 
@@ -140,16 +124,12 @@ def generate_fresh_topic(blocked_topics):
             r = c.models.generate_content(model="gemini-2.5-flash", contents=prompt, config={"response_mime_type": "application/json"})
             d = json.loads(r.text)
             return d["topic"], d["search_kw"], d["image_query"]
-        except Exception as e:
-            print("Fresh topic Gemini skip:", e)
+        except Exception:
+            pass
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     if groq_key:
         g = Groq(api_key=groq_key)
-        r = g.chat.completions.create(
-            model="llama-3.3-70b-versatile",
-            messages=[{"role": "user", "content": prompt}],
-            response_format={"type": "json_object"}
-        )
+        r = g.chat.completions.create(model="llama-3.3-70b-versatile", messages=[{"role": "user", "content": prompt}], response_format={"type": "json_object"})
         d = json.loads(r.choices[0].message.content)
         return d["topic"], d["search_kw"], d["image_query"]
     return ("Breathable organic cotton headbands for humid city commutes under 499", "cotton headband", "headband")
@@ -163,20 +143,19 @@ def build_links(kw, post_num):
     tag = os.environ.get("AMAZON_TAG", "").strip()
     if post_num >= 11 and tag and "yourtag" not in tag:
         amz = f"{AMZ_HOST}/s?k={q}&tag={tag}"
-        html = (
-            f'<p><strong>Compare prices under ₹999:</strong> '
-            f'<a href="{amz}">Check on Amazon India</a> | '
-            f'<a href="{myntra}">Browse on Myntra</a> | '
-            f'<a href="{nykaa}">Explore on Nykaa Fashion</a></p>'
-            f'<p><em>Disclosure: As an Amazon Associate I earn from qualifying purchases.</em></p>'
-        )
+        links = " | ".join([
+            tag_el("a", "Check on Amazon India", f'href="{amz}"'),
+            tag_el("a", "Browse on Myntra", f'href="{myntra}"'),
+            tag_el("a", "Explore on Nykaa Fashion", f'href="{nykaa}"')
+        ])
+        html = tag_el("p", tag_el("strong", "Compare prices under Rs 999: ") + links) + tag_el("p", tag_el("em", "Disclosure: As an Amazon Associate I earn from qualifying purchases."))
         return html, f"Amazon India ({tag}), Myntra, Nykaa"
-    html = (
-        f'<p><strong>Compare prices under ₹999:</strong> '
-        f'<a href="{myntra}">Browse on Myntra</a> | '
-        f'<a href="{nykaa}">Explore on Nykaa Fashion</a> | '
-        f'<a href="{flipkart}">Check on Flipkart</a></p>'
-    )
+    links = " | ".join([
+        tag_el("a", "Browse on Myntra", f'href="{myntra}"'),
+        tag_el("a", "Explore on Nykaa Fashion", f'href="{nykaa}"'),
+        tag_el("a", "Check on Flipkart", f'href="{flipkart}"')
+    ])
+    html = tag_el("p", tag_el("strong", "Compare prices under Rs 999: ") + links)
     return html, "Myntra, Nykaa, Flipkart"
 
 def main():
@@ -184,14 +163,10 @@ def main():
     today = datetime.datetime.now(ist).strftime("%Y-%m-%d")
     pending = load_json("pending_post.json", {})
     if pending.get("status") == "pending":
-        print("Draft already pending approval. Waiting patiently for YES.")
         return
     if pending.get("date") == today and pending.get("status") == "published":
-        print("Already published today.")
         return
-
     if os.environ.get("CAN_GENERATE", "true").strip().lower() != "true":
-        print("Outside IST schedule window.")
         return
 
     history = load_json("history.json", [])
@@ -203,3 +178,8 @@ def main():
     if choices:
         topic, kw, fallback_img_q = random.choice(choices)
     else:
+        topic, kw, fallback_img_q = generate_fresh_topic(used_topics)
+
+    data = call_ai(topic, used_titles)
+    post_num = len(history) + 1
+    title = clean_text(data["title"])
