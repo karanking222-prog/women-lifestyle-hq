@@ -1,8 +1,8 @@
 import os
 import json
-import time
 import urllib.request
 import urllib.parse
+import urllib.error
 from datetime import datetime, timezone, timedelta
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -12,7 +12,6 @@ GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 TG_TOKEN = os.environ.get("TG_BOT_TOKEN", "").strip()
 TG_CHAT_ID = os.environ.get("TG_CHAT_ID", "").strip()
-AMAZON_TAG = os.environ.get("AMAZON_TAG", "").strip()
 
 DOT = chr(46)
 SLASH = chr(47)
@@ -53,12 +52,30 @@ def save_json(path, data):
 
 def http_json(url, payload=None, headers=None):
     hdrs = {"User-Agent": "PothigaiEditBot/1.0"}
+    if payload is not None:
+        hdrs["Content-Type"] = "application/json"
     if headers:
         hdrs.update(headers)
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, headers=hdrs)
-    with urllib.request.urlopen(req, timeout=45) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        raise RuntimeError(f"HTTP {e.code}: {err_body[:300]}")
+
+
+def extract_json(text):
+    clean = text.strip()
+    if clean.startswith("```"):
+        lines = [ln for ln in clean.splitlines() if not ln.strip().startswith("```")]
+        clean = "\n".join(lines).strip()
+    start = clean.find("{")
+    end = clean.rfind("}")
+    if start != -1 and end != -1:
+        clean = clean[start:end + 1]
+    return json.loads(clean)
 
 
 def pick_topic(history):
@@ -99,37 +116,56 @@ def generate_article(topic):
         f"- Focus on Indian weather, daily commutes, durability, and value under Rs 999.\n"
         f"- Do NOT include any affiliate links, URLs, or brand coupon codes.\n"
         f"- Never use these words: {', '.join(BANNED)}.\n"
-        f"- Return ONLY valid JSON with keys: title, intro, sections (list of 3 objects with heading and body), care_caveat, checklist (list of 4 short strings)."
+        f"- Return ONLY raw JSON (no markdown fences) with keys: title, intro, sections (list of 3 objects with heading and body), care_caveat, checklist (list of 4 short strings)."
     )
+
     if GEMINI_KEY:
-        for model in ["gemini-2.5-flash-lite", "gemini-2.5-flash"]:
-            try:
-                url = HTTPS + "generativelanguage" + DOT + "googleapis" + DOT + "com" + SLASH + "v1beta" + SLASH + "models" + SLASH + model + ":generateContent?key=" + GEMINI_KEY
-                res = http_json(url, {
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7}
-                })
-                raw = res["candidates"][0]["content"]["parts"][0]["text"]
-                return json.loads(raw)
-            except Exception as e:
-                print(f"Gemini {model} error:", e)
+        try:
+            list_url = HTTPS + "generativelanguage" + DOT + "googleapis" + DOT + "com" + SLASH + "v1beta" + SLASH + "models?key=" + GEMINI_KEY
+            mdata = http_json(list_url)
+            flash_models = [
+                m["name"].replace("models/", "")
+                for m in mdata.get("models", [])
+                if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m["name"].lower()
+            ]
+            if not flash_models:
+                flash_models = ["gemini-2.0-flash", "gemini-1.5-flash"]
+            for model in flash_models[:3]:
+                try:
+                    url = HTTPS + "generativelanguage" + DOT + "googleapis" + DOT + "com" + SLASH + "v1beta" + SLASH + "models" + SLASH + model + ":generateContent?key=" + GEMINI_KEY
+                    res = http_json(url, {
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {"temperature": 0.7}
+                    })
+                    raw = res["candidates"][0]["content"]["parts"][0]["text"]
+                    return extract_json(raw)
+                except Exception as e:
+                    print(f"Gemini {model} error:", e)
+        except Exception as e:
+            print("Gemini model list error:", e)
 
     if GROQ_KEY:
         try:
             models_url = HTTPS + "api" + DOT + "groq" + DOT + "com" + SLASH + "openai" + SLASH + "v1" + SLASH + "models"
             mres = http_json(models_url, headers={"Authorization": "Bearer " + GROQ_KEY})
-            candidates = [m["id"] for m in mres.get("data", []) if "llama" in m["id"].lower() or "mixtral" in m["id"].lower()]
-            model_id = candidates[0] if candidates else "llama-3.3-70b-versatile"
-            chat_url = HTTPS + "api" + DOT + "groq" + DOT + "com" + SLASH + "openai" + SLASH + "v1" + SLASH + "chat" + SLASH + "completions"
-            res = http_json(chat_url, {
-                "model": model_id,
-                "messages": [{"role": "user", "content": prompt}],
-                "response_format": {"type": "json_object"},
-                "temperature": 0.7
-            }, headers={"Authorization": "Bearer " + GROQ_KEY})
-            return json.loads(res["choices"][0]["message"]["content"])
+            candidates = [
+                m["id"] for m in mres.get("data", [])
+                if any(k in m["id"].lower() for k in ["llama", "gemma", "qwen", "mixtral"]) and "guard" not in m["id"].lower() and "whisper" not in m["id"].lower()
+            ]
+            for model_id in candidates[:3]:
+                try:
+                    chat_url = HTTPS + "api" + DOT + "groq" + DOT + "com" + SLASH + "openai" + SLASH + "v1" + SLASH + "chat" + SLASH + "completions"
+                    res = http_json(chat_url, {
+                        "model": model_id,
+                        "messages": [{"role": "user", "content": prompt}],
+                        "temperature": 0.7
+                    }, headers={"Authorization": "Bearer " + GROQ_KEY})
+                    raw = res["choices"][0]["message"]["content"]
+                    return extract_json(raw)
+                except Exception as e:
+                    print(f"Groq {model_id} error:", e)
         except Exception as e:
-            print("Groq error:", e)
+            print("Groq model list error:", e)
 
     raise RuntimeError("Both Gemini and Groq failed to generate content.")
 
@@ -182,24 +218,3 @@ def main():
     html_body = "\n".join(html_parts)
     msg = (
         f"🌸 Pothigai Edit Draft Ready ({TODAY})\n\n"
-        f"Title: {title}\n"
-        f"Topic: {topic}\n\n"
-        f"Reply YES to publish live to Blogger!"
-    )
-    msg_id = send_telegram(msg)
-    print("Sent Telegram preview, message_id:", msg_id)
-
-    save_json("pending_post.json", {
-        "status": "pending",
-        "date": TODAY,
-        "topic": topic,
-        "title": title,
-        "image_url": img_url,
-        "html_body": html_body,
-        "prompt_message_id": msg_id
-    })
-    print("Saved pending_post.json successfully.")
-
-
-if __name__ == "__main__":
-    main()
