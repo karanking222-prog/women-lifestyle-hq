@@ -49,14 +49,22 @@ def pick_topic(history):
     return next((t for t in TOPICS if t.lower() not in used), f"practical everyday Indian women wardrobe essentials under Rs 999 ({TODAY})")
 def get_image(query, history):
     used = {x.get("image_url", "") for x in history if isinstance(x, dict)}
-    words = [w for w in query.split() if len(w) > 3 and w.lower() not in {"under", "indian", "women", "daily", "with"}][:3]
-    api = HTTPS + "commons" + DOT + "wikimedia" + DOT + "org" + SLASH + "w" + SLASH + "api" + DOT + "php?action=query&generator=search&gsrsearch=" + urllib.parse.quote(" ".join(words) or "cotton fashion") + "&gsrnamespace=6&gsrlimit=10&prop=imageinfo&iiprop=url&iiurlwidth=900&format=json"
+    q_low = query.lower()
+    if "kurta" in q_low or "dupatta" in q_low or "cotton" in q_low: kw = "salwar kameez kurta cotton"
+    elif "jhumka" in q_low or "earring" in q_low or "jewelry" in q_low: kw = "indian gold jhumka earrings"
+    elif "tote" in q_low or "bag" in q_low or "pouch" in q_low: kw = "canvas tote handbag"
+    elif "kolhapuri" in q_low or "flat" in q_low or "mule" in q_low: kw = "kolhapuri chappal leather sandals"
+    elif "sunscreen" in q_low or "serum" in q_low: kw = "skincare bottle cosmetic"
+    elif "lunch" in q_low or "flask" in q_low: kw = "stainless steel tiffin lunch box"
+    elif "watch" in q_low: kw = "analog wristwatch leather strap"
+    else: kw = "indian handloom textile"
+    api = HTTPS + "commons" + DOT + "wikimedia" + DOT + "org" + SLASH + "w" + SLASH + "api" + DOT + "php?action=query&generator=search&gsrsearch=" + urllib.parse.quote(kw) + "&gsrnamespace=6&gsrlimit=15&prop=imageinfo&iiprop=url&iiurlwidth=900&format=json"
     try:
         for p in http_json(api).get("query", {}).get("pages", {}).values():
-            thumb = p.get("imageinfo", [{}])[0].get("thumburl", "")
+            thumb = p.get("imageinfo", [{}]).get("thumburl", "")
             if thumb and thumb.lower().endswith((".jpg", ".jpeg", ".png")) and thumb not in used: return thumb
     except Exception as e: print("Image lookup note:", e)
-    return HTTPS + "images" + DOT + "pexels" + DOT + "com" + SLASH + "photos" + SLASH + "1078973" + SLASH + "pexels-photo-1078973" + DOT + "jpeg?auto=compress&cs=tinysrgb&w=900"
+    return HTTPS + "upload" + DOT + "wikimedia" + DOT + "org" + SLASH + "wikipedia" + SLASH + "commons" + SLASH + "thumb" + SLASH + "8" + SLASH + "8c" + SLASH + "Chanderi_silk_fabric" + DOT + "jpg" + SLASH + "900px-Chanderi_silk_fabric" + DOT + "jpg"
 def generate_article(topic):
     prompt = f"You are Meera Krishnan, editor of Pothigai Edit, a practical Indian women's lifestyle blog. Write a grounded buying guide about: {topic}. Focus on Indian weather, daily commutes, durability, and value under Rs 999. Do NOT include any affiliate links, URLs, or coupon codes. Never use: {', '.join(BANNED)}. Return ONLY raw JSON with keys: title, intro, sections (list of 3 objects with heading and body), care_caveat, checklist (list of 4 short strings)."
     if GEMINI_KEY:
