@@ -216,6 +216,3 @@ def main():
         html_parts.append(f'<div style="background:#fdf6f0;padding:14px;border-radius:8px;margin-top:16px;"><strong>Quick Buyer Checklist:</strong><ul>{items}</ul></div>')
 
     html_body = NL.join(html_parts)
-    msg = (
-        f"Pothigai Edit Draft Ready ({TODAY})" + NL + NL +
-        f"Title: {title}" + NL +
