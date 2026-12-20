@@ -8,19 +8,20 @@ TG_TOKEN = os.environ.get("TG_BOT_TOKEN", "").strip()
 TG_CHAT_ID = os.environ.get("TG_CHAT_ID", "").strip()
 DOT, SLASH, NL = chr(46), chr(47), chr(10)
 HTTPS = "https:" + SLASH + SLASH
-TOPICS = [
-    "breathable pure cotton kurta sets under Rs 999 for humid Indian office commutes",
-    "lightweight anti-tarnish everyday jhumkas and studs under Rs 499 for college and work",
-    "structured canvas and faux-leather tote bags under Rs 999 that fit a tiffin and umbrella",
-    "soft modal and cotton nightwear sets under Rs 799 for hot Indian nights",
-    "sweat-proof tinted sunscreen and compact powder combos under Rs 699 for Indian weather",
-    "ergonomic cushioned kolhapuri and mule flats under Rs 899 for long walking days",
-    "handloom cotton dupattas and stoles under Rs 599 to elevate plain daily kurtis",
-    "insulated leak-proof stainless steel lunch boxes and flasks under Rs 799 for office bags",
-    "gentle sulphate-free hair serums and frizz control creams under Rs 599 for monsoon humidity",
-    "minimalist analog watches with comfortable straps under Rs 999 for daily wear",
-    "organizer pouches and jewelry travel cases under Rs 499 to declutter handbags",
-    "pure cotton block-print bedsheets and cushion covers under Rs 999 for instant room refresh"
+BASE_IMG = HTTPS + "commons" + DOT + "wikimedia" + DOT + "org" + SLASH + "wiki" + SLASH + "Special:FilePath" + SLASH
+TOPIC_CATALOG = [
+    ("breathable pure cotton kurta sets under Rs 999 for humid Indian office commutes", "Cotton-kurta-pant-and-dupatta-set-made-in-khari-print.jpg"),
+    ("lightweight anti-tarnish everyday jhumkas and studs under Rs 499 for college and work", "Jhumkas.jpg"),
+    ("structured canvas and faux-leather tote bags under Rs 999 that fit a tiffin and umbrella", "Cotton_tote_bag.jpg"),
+    ("soft modal and cotton nightwear sets under Rs 799 for hot Indian nights", "Blue_khadi_kurta.jpg"),
+    ("sweat-proof tinted sunscreen and compact powder combos under Rs 699 for Indian weather", "Sunscreen_bottles.jpg"),
+    ("ergonomic cushioned kolhapuri and mule flats under Rs 899 for long walking days", "Kolhapuri_chappals.jpg"),
+    ("handloom cotton dupattas and stoles under Rs 599 to elevate plain daily kurtis", "HABASPURI_Kalahandi_Sari.jpg"),
+    ("insulated leak-proof stainless steel lunch boxes and flasks under Rs 799 for office bags", "Tiffin_carrier.jpg"),
+    ("gentle sulphate-free hair serums and frizz control creams under Rs 599 for monsoon humidity", "Cosmetic_bottles.jpg"),
+    ("minimalist analog watches with comfortable straps under Rs 999 for daily wear", "Analog_wristwatch.jpg"),
+    ("chandbali and oxidized silver earrings under Rs 499 for festive office days", "Chandbali_Earrings.jpg"),
+    ("pure cotton handloom bedsheets and cushion covers under Rs 999 for instant room refresh", "Handloom.jpg")
 ]
 BANNED = ["delve", "tapestry", "testament", "elevate your", "game-changer", "bustling", "realm", "symphony"]
 def load_json(p, d):
@@ -44,27 +45,14 @@ def extract_json(text):
     clean = NL.join(ln for ln in text.strip().splitlines() if not ln.strip().startswith("```")).strip()
     s, e = clean.find("{"), clean.rfind("}")
     return json.loads(clean[s:e+1] if s != -1 and e != -1 else clean)
-def pick_topic(history):
+def pick_topic_and_image(history):
     used = {x.get("topic", "").lower() for x in history if isinstance(x, dict)}
-    return next((t for t in TOPICS if t.lower() not in used), f"practical everyday Indian women wardrobe essentials under Rs 999 ({TODAY})")
-def get_image(query, history):
-    used = {x.get("image_url", "") for x in history if isinstance(x, dict)}
-    q_low = query.lower()
-    if "kurta" in q_low or "dupatta" in q_low or "cotton" in q_low: kw = "salwar kameez kurta cotton"
-    elif "jhumka" in q_low or "earring" in q_low or "jewelry" in q_low: kw = "indian gold jhumka earrings"
-    elif "tote" in q_low or "bag" in q_low or "pouch" in q_low: kw = "canvas tote handbag"
-    elif "kolhapuri" in q_low or "flat" in q_low or "mule" in q_low: kw = "kolhapuri chappal leather sandals"
-    elif "sunscreen" in q_low or "serum" in q_low: kw = "skincare bottle cosmetic"
-    elif "lunch" in q_low or "flask" in q_low: kw = "stainless steel tiffin lunch box"
-    elif "watch" in q_low: kw = "analog wristwatch leather strap"
-    else: kw = "indian handloom textile"
-    api = HTTPS + "commons" + DOT + "wikimedia" + DOT + "org" + SLASH + "w" + SLASH + "api" + DOT + "php?action=query&generator=search&gsrsearch=" + urllib.parse.quote(kw) + "&gsrnamespace=6&gsrlimit=15&prop=imageinfo&iiprop=url&iiurlwidth=900&format=json"
-    try:
-        for p in http_json(api).get("query", {}).get("pages", {}).values():
-            thumb = p.get("imageinfo", [{}]).get("thumburl", "")
-            if thumb and thumb.lower().endswith((".jpg", ".jpeg", ".png")) and thumb not in used: return thumb
-    except Exception as e: print("Image lookup note:", e)
-    return HTTPS + "upload" + DOT + "wikimedia" + DOT + "org" + SLASH + "wikipedia" + SLASH + "commons" + SLASH + "thumb" + SLASH + "8" + SLASH + "8c" + SLASH + "Chanderi_silk_fabric" + DOT + "jpg" + SLASH + "900px-Chanderi_silk_fabric" + DOT + "jpg"
+    for topic, fn in TOPIC_CATALOG:
+        if topic.lower() not in used:
+            return topic, BASE_IMG + fn + "?width=900"
+    idx = len(history) % len(TOPIC_CATALOG)
+    topic, fn = TOPIC_CATALOG[idx]
+    return f"{topic} ({TODAY})", BASE_IMG + fn + "?width=900"
 def generate_article(topic):
     prompt = f"You are Meera Krishnan, editor of Pothigai Edit, a practical Indian women's lifestyle blog. Write a grounded buying guide about: {topic}. Focus on Indian weather, daily commutes, durability, and value under Rs 999. Do NOT include any affiliate links, URLs, or coupon codes. Never use: {', '.join(BANNED)}. Return ONLY raw JSON with keys: title, intro, sections (list of 3 objects with heading and body), care_caveat, checklist (list of 4 short strings)."
     if GEMINI_KEY:
@@ -98,9 +86,9 @@ def main():
     if any(isinstance(h, dict) and h.get("date") == TODAY for h in history):
         print("Already logged today:", TODAY)
         return
-    topic = pick_topic(history)
+    post_num = len(history) + 1
+    topic, img = pick_topic_and_image(history)
     art = generate_article(topic)
-    img = get_image(topic, history)
     title, intro = clean(art.get("title", "Smart Everyday Picks Under Rs 999")), clean(art.get("intro", ""))
     caveat = clean(art.get("care_caveat", "Check fabric wash tags and return policies before ordering."))
     checklist = [clean(c) for c in art.get("checklist", [])]
@@ -108,9 +96,9 @@ def main():
     for i, s in enumerate(art.get("sections", []), 1): parts.append(f"<h3>{i}. {clean(s.get('heading', f'Tip {i}'))}</h3><p>{clean(s.get('body', ''))}</p>")
     parts.append(f"<h3>Care Caveat</h3><p>{caveat}</p>")
     if checklist: parts.append('<div style="background:#fdf6f0;padding:14px;border-radius:8px;margin-top:16px;"><strong>Quick Buyer Checklist:</strong><ul>' + "".join(f"<li>{x}</li>" for x in checklist) + "</ul></div>")
-    msg = "Pothigai Edit Draft (" + TODAY + ")" + NL + "Headline - " + title + NL + "Reply YES to publish!"
+    msg = f"Pothigai Edit Post #{post_num} Draft ({TODAY})" + NL + "Headline: " + title + NL + "Image: " + img + NL + "Reply YES to publish!"
     res = http_json(HTTPS + "api" + DOT + "telegram" + DOT + "org" + SLASH + "bot" + TG_TOKEN + SLASH + "sendMessage", {"chat_id": TG_CHAT_ID, "text": msg})
     msg_id = res.get("result", {}).get("message_id", 0)
-    save_json("pending_post.json", {"status": "pending", "date": TODAY, "topic": topic, "title": title, "image_url": img, "html_body": NL.join(parts), "prompt_message_id": msg_id})
-    print("Sent Telegram preview:", msg_id)
+    save_json("pending_post.json", {"status": "pending", "date": TODAY, "post_number": post_num, "topic": topic, "title": title, "image_url": img, "html_body": NL.join(parts), "prompt_message_id": msg_id})
+    print(f"Sent Telegram preview for Post #{post_num}:", msg_id)
 main()
