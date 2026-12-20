@@ -129,7 +129,7 @@ def generate_article(topic):
                 if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m["name"].lower()
             ]
             if not flash_models:
-                flash_models = ["gemini-2.0-flash", "gemini-1.5-flash"]
+                flash_models = ["gemini-2.5-flash", "gemini-2.0-flash"]
             for model in flash_models[:3]:
                 try:
                     url = HTTPS + "generativelanguage" + DOT + "googleapis" + DOT + "com" + SLASH + "v1beta" + SLASH + "models" + SLASH + model + ":generateContent?key=" + GEMINI_KEY
@@ -217,4 +217,4 @@ def main():
 
     html_body = "\n".join(html_parts)
     msg = (
-        f"🌸 Pothigai Edit Draft Ready ({TODAY})\n\n"
+        f"Pothigai Edit Draft Ready ({TODAY})\n\n"
