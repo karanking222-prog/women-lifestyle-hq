@@ -15,6 +15,7 @@ TG_CHAT_ID = os.environ.get("TG_CHAT_ID", "").strip()
 
 DOT = chr(46)
 SLASH = chr(47)
+NL = chr(10)
 HTTPS = "https:" + SLASH + SLASH
 
 TOPICS = [
@@ -70,7 +71,7 @@ def extract_json(text):
     clean = text.strip()
     if clean.startswith("```"):
         lines = [ln for ln in clean.splitlines() if not ln.strip().startswith("```")]
-        clean = "\n".join(lines).strip()
+        clean = NL.join(lines).strip()
     start = clean.find("{")
     end = clean.rfind("}")
     if start != -1 and end != -1:
@@ -110,13 +111,12 @@ def get_wikimedia_image(query, history):
 
 def generate_article(topic):
     prompt = (
-        f"You are Meera Krishnan, editor of Pothigai Edit, a practical Indian women's lifestyle and budget shopping blog.\n"
-        f"Write a helpful, grounded buying guide about: {topic}.\n"
-        f"Rules:\n"
-        f"- Focus on Indian weather, daily commutes, durability, and value under Rs 999.\n"
-        f"- Do NOT include any affiliate links, URLs, or brand coupon codes.\n"
-        f"- Never use these words: {', '.join(BANNED)}.\n"
-        f"- Return ONLY raw JSON (no markdown fences) with keys: title, intro, sections (list of 3 objects with heading and body), care_caveat, checklist (list of 4 short strings)."
+        "You are Meera Krishnan, editor of Pothigai Edit, a practical Indian women's lifestyle and budget shopping blog. "
+        f"Write a helpful, grounded buying guide about: {topic}. "
+        "Focus on Indian weather, daily commutes, durability, and value under Rs 999. "
+        "Do NOT include any affiliate links, URLs, or brand coupon codes. "
+        f"Never use these words: {', '.join(BANNED)}. "
+        "Return ONLY raw JSON (no markdown fences) with keys: title, intro, sections (list of 3 objects with heading and body), care_caveat, checklist (list of 4 short strings)."
     )
 
     if GEMINI_KEY:
@@ -215,6 +215,7 @@ def main():
         items = "".join(f"<li>{item}</li>" for item in checklist)
         html_parts.append(f'<div style="background:#fdf6f0;padding:14px;border-radius:8px;margin-top:16px;"><strong>Quick Buyer Checklist:</strong><ul>{items}</ul></div>')
 
-    html_body = "\n".join(html_parts)
+    html_body = NL.join(html_parts)
     msg = (
-        f"Pothigai Edit Draft Ready ({TODAY})\n\n"
+        f"Pothigai Edit Draft Ready ({TODAY})" + NL + NL +
+        f"Title: {title}" + NL +
