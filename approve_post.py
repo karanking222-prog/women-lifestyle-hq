@@ -1,109 +1,67 @@
-import os
-import sys
-import subprocess
-import json
-import smtplib
-import datetime
+import os, json, smtplib, urllib.request
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-
-subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "requests"])
-import requests
-
-def send_to_blogger(title, html_body):
-    smtp_user = os.environ.get("SMTP_USER", "").strip()
-    smtp_pass = os.environ.get("SMTP_PASS", "").strip()
-    smtp_from = os.environ.get("SMTP_FROM", "").strip()
-    blogger_email = os.environ.get("BLOGGER_DRAFT_EMAIL", "").strip()
-
+DOT = chr(46)
+SLASH = chr(47)
+HTTPS = "https:" + SLASH + SLASH
+def tg_api(token, method, payload=None):
+    url = HTTPS + "api" + DOT + "telegram" + DOT + "org" + SLASH + "bot" + token + SLASH + method
+    data = json.dumps(payload).encode("utf-8") if payload else None
+    headers = {"Content-Type": "application/json"} if payload else {}
+    req = urllib.request.Request(url, data=data, headers=headers)
+    with urllib.request.urlopen(req, timeout=25) as r:
+        return json.loads(r.read().decode("utf-8"))
+def send_blogger_email(subject, html_body):
+    host = "smtp-relay" + DOT + "brevo" + DOT + "com"
+    port = 587
+    user = os.environ["SMTP_USER"]
+    pwd = os.environ["SMTP_PASS"]
+    sender = os.environ["SMTP_FROM"]
+    to_addr = os.environ["BLOGGER_DRAFT_EMAIL"]
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = title
-    msg["From"] = smtp_from
-    msg["To"] = blogger_email
-    msg.attach(MIMEText(html_body, "html"))
-
-    smtp_host = "smtp-relay" + chr(46) + "brevo" + chr(46) + "com"
-    with smtplib.SMTP(smtp_host, 587, timeout=30) as server:
-        server.starttls()
-        server.login(smtp_user, smtp_pass)
-        server.sendmail(smtp_from, [blogger_email], msg.as_string())
-
-def send_telegram_msg(text):
-    token = os.environ.get("TG_BOT_TOKEN", "").strip()
-    chat_id = os.environ.get("TG_CHAT_ID", "").strip()
-    url = "https:" + chr(47) + chr(47) + "api" + chr(46) + "telegram" + chr(46) + "org" + chr(47) + "bot" + token + chr(47) + "sendMessage"
-    resp = requests.post(url, json={"chat_id": chat_id, "text": text}, timeout=20)
-    print("Telegram reply status:", resp.status_code)
-
-def check_telegram_approved(prompt_message_id):
-    token = os.environ.get("TG_BOT_TOKEN", "").strip()
-    chat_id = str(os.environ.get("TG_CHAT_ID", "")).strip()
-    url = "https:" + chr(47) + chr(47) + "api" + chr(46) + "telegram" + chr(46) + "org" + chr(47) + "bot" + token + chr(47) + "getUpdates"
-    resp = requests.get(url, timeout=20).json()
-    for update in resp.get("result", list()):
-        msg = update.get("message", dict())
-        if str(msg.get("chat", dict()).get("id", "")) == chat_id:
-            if msg.get("message_id", 0) > prompt_message_id:
-                text = msg.get("text", "").strip().lower()
-                if text in ["yes", "approve", "ok", "publish", "y"]:
-                    return True
-    return False
-
-def record_in_history(title, topic, image_url):
-    history = list()
-    if os.path.exists("history.json"):
-        try:
-            with open("history.json", "r", encoding="utf-8") as f:
-                history = json.load(f)
-        except Exception:
-            history = list()
-
-    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
-    today_ist = datetime.datetime.now(ist).strftime("%Y-%m-%d")
-
-    history.append({
-        "date": today_ist,
-        "title": title,
-        "topic": topic,
-        "image_url": image_url
-    })
-    with open("history.json", "w", encoding="utf-8") as f:
-        json.dump(history, f, ensure_ascii=False, indent=2)
-    return len(history)
-
+    msg["Subject"] = subject
+    msg["From"] = sender
+    msg["To"] = to_addr
+    msg.attach(MIMEText(html_body, "html", "utf-8"))
+    with smtplib.SMTP(host, port, timeout=30) as s:
+        s.starttls()
+        s.login(user, pwd)
+        s.sendmail(sender, [to_addr], msg.as_string())
 def main():
-    print("Checking for pending post approval...")
-    if not os.path.exists("pending_post.json"):
-        print("No pending post file found.")
+    if not os.path.exists("pending_post" + DOT + "json"):
         return
-
-    with open("pending_post.json", "r", encoding="utf-8") as f:
-        data = json.load(f)
-
-    if data.get("status") != "pending":
-        print("Post already published.")
+    with open("pending_post" + DOT + "json", "r", encoding="utf-8") as f:
+        pending = json.load(f)
+    if pending.get("status") != "pending":
         return
-
-    if check_telegram_approved(data.get("prompt_message_id", 0)):
-        send_to_blogger(data["title"], data["html_body"])
-        data["status"] = "published"
-        with open("pending_post.json", "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-
-        total_posts = record_in_history(
-            data["title"],
-            data.get("topic", ""),
-            data.get("image_url", "")
-        )
-        msg_lines = [
-            "Published Live! (Post #" + str(total_posts) + ")",
-            "",
-            data["title"] + " is now live on Blogger and queued for Pinterest!",
-            "(Saved to memory so this topic and image will never repeat.)"
-        ]
-        send_telegram_msg("\n".join(msg_lines))
-        print("Approved, published, and saved to history!")
-    else:
-        print("Still waiting for YES reply in Telegram.")
-
+    token = os.environ["TG_BOT_TOKEN"]
+    chat_id = str(os.environ["TG_CHAT_ID"]).strip()
+    prompt_msg_id = int(pending.get("prompt_message_id", 0))
+    updates = tg_api(token, "getUpdates", {"limit": 50})
+    approved = False
+    for u in updates.get("result", []):
+        msg = u.get("message") or {}
+        if str(msg.get("chat", {}).get("id", "")) != chat_id:
+            continue
+        if int(msg.get("message_id", 0)) <= prompt_msg_id:
+            continue
+        txt = (msg.get("text") or "").strip().upper()
+        if txt in ("YES", "Y", "APPROVE", "PUBLISH"):
+            approved = True
+            break
+    if not approved:
+        return
+    send_blogger_email(pending["title"], pending["html"])
+    pending["status"] = "published"
+    with open("pending_post" + DOT + "json", "w", encoding="utf-8") as f:
+        json.dump(pending, f, indent=2)
+    hist_file = "history" + DOT + "json"
+    hist = []
+    if os.path.exists(hist_file):
+        with open(hist_file, "r", encoding="utf-8") as f:
+            hist = json.load(f)
+    hist.append({"date": pending.get("date", ""), "title": pending["title"], "topic_id": pending.get("topic_id", "")})
+    with open(hist_file, "w", encoding="utf-8") as f:
+        json.dump(hist, f, indent=2)
+    tg_api(token, "sendMessage", {"chat_id": chat_id, "text": "Published Live! " + pending["title"]})
 main()
