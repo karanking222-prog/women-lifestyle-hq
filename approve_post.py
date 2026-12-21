@@ -1,8 +1,7 @@
 import os, json, smtplib, urllib.request
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-DOT = chr(46)
-SLASH = chr(47)
+DOT, SLASH = chr(46), chr(47)
 HTTPS = "https:" + SLASH + SLASH
 def tg_api(token, method, payload=None):
     url = HTTPS + "api" + DOT + "telegram" + DOT + "org" + SLASH + "bot" + token + SLASH + method
@@ -28,9 +27,10 @@ def send_blogger_email(subject, html_body):
         s.login(user, pwd)
         s.sendmail(sender, [to_addr], msg.as_string())
 def main():
-    if not os.path.exists("pending_post" + DOT + "json"):
+    pfile = "pending_post" + DOT + "json"
+    if not os.path.exists(pfile):
         return
-    with open("pending_post" + DOT + "json", "r", encoding="utf-8") as f:
+    with open(pfile, "r", encoding="utf-8") as f:
         pending = json.load(f)
     if pending.get("status") != "pending":
         return
@@ -51,17 +51,18 @@ def main():
             break
     if not approved:
         return
-    send_blogger_email(pending["title"], pending["html"])
+    html_content = pending.get("html_body") or pending.get("html") or ""
+    send_blogger_email(pending["title"], html_content)
     pending["status"] = "published"
-    with open("pending_post" + DOT + "json", "w", encoding="utf-8") as f:
-        json.dump(pending, f, indent=2)
-    hist_file = "history" + DOT + "json"
+    with open(pfile, "w", encoding="utf-8") as f:
+        json.dump(pending, f, indent=2, ensure_ascii=False)
+    hfile = "history" + DOT + "json"
     hist = []
-    if os.path.exists(hist_file):
-        with open(hist_file, "r", encoding="utf-8") as f:
+    if os.path.exists(hfile):
+        with open(hfile, "r", encoding="utf-8") as f:
             hist = json.load(f)
-    hist.append({"date": pending.get("date", ""), "title": pending["title"], "topic_id": pending.get("topic_id", "")})
-    with open(hist_file, "w", encoding="utf-8") as f:
-        json.dump(hist, f, indent=2)
+    hist.append({"date": pending.get("date", ""), "title": pending["title"], "topic": pending.get("topic", "")})
+    with open(hfile, "w", encoding="utf-8") as f:
+        json.dump(hist, f, indent=2, ensure_ascii=False)
     tg_api(token, "sendMessage", {"chat_id": chat_id, "text": "Published Live! " + pending["title"]})
 main()
