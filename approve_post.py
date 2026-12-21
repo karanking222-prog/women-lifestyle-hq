@@ -1,4 +1,4 @@
-import os, json, smtplib, urllib.request
+import os, json, time, smtplib, urllib.request
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 DOT, SLASH = chr(46), chr(47)
@@ -29,27 +29,35 @@ def send_blogger_email(subject, html_body):
 def main():
     pfile = "pending_post" + DOT + "json"
     if not os.path.exists(pfile):
+        print("No pending_post.json found")
         return
     with open(pfile, "r", encoding="utf-8") as f:
         pending = json.load(f)
+    print("Status:", pending.get("status"), "PromptID:", pending.get("prompt_message_id"))
     if pending.get("status") != "pending":
         return
     token = os.environ["TG_BOT_TOKEN"]
     chat_id = str(os.environ["TG_CHAT_ID"]).strip()
     prompt_msg_id = int(pending.get("prompt_message_id", 0))
-    updates = tg_api(token, "getUpdates", {"limit": 50})
+    updates = tg_api(token, "getUpdates", {"limit": 100})
+    results = updates.get("result", [])
+    print("Updates fetched:", len(results))
     approved = False
-    for u in updates.get("result", []):
-        msg = u.get("message") or {}
-        if str(msg.get("chat", {}).get("id", "")) != chat_id:
-            continue
-        if int(msg.get("message_id", 0)) <= prompt_msg_id:
-            continue
+    now_ts = int(time.time())
+    for u in results:
+        msg = u.get("message") or u.get("edited_message") or {}
+        cid = str(msg.get("chat", {}).get("id", ""))
+        mid = int(msg.get("message_id", 0))
         txt = (msg.get("text") or "").strip().upper()
-        if txt in ("YES", "Y", "APPROVE", "PUBLISH"):
+        mdate = int(msg.get("date", 0))
+        if cid != chat_id:
+            continue
+        if txt in ("YES", "Y", "APPROVE", "PUBLISH") and (mid > prompt_msg_id or (now_ts - mdate) < 21600):
             approved = True
+            print("Matched approval msg_id:", mid)
             break
     if not approved:
+        print("No matching YES found yet")
         return
     html_content = pending.get("html_body") or pending.get("html") or ""
     send_blogger_email(pending["title"], html_content)
@@ -65,4 +73,5 @@ def main():
     with open(hfile, "w", encoding="utf-8") as f:
         json.dump(hist, f, indent=2, ensure_ascii=False)
     tg_api(token, "sendMessage", {"chat_id": chat_id, "text": "Published Live! " + pending["title"]})
+    print("Published Live!")
 main()
