@@ -39,6 +39,10 @@ def main():
     token = os.environ["TG_BOT_TOKEN"]
     chat_id = str(os.environ["TG_CHAT_ID"]).strip()
     prompt_msg_id = int(pending.get("prompt_message_id", 0))
+    try:
+        tg_api(token, "deleteWebhook", {"drop_pending_updates": False})
+    except Exception as e:
+        print("deleteWebhook note:", e)
     updates = tg_api(token, "getUpdates", {"limit": 100})
     results = updates.get("result", [])
     print("Updates fetched:", len(results))
