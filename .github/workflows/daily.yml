@@ -1,6 +1,11 @@
 name: Daily Pothigai Edit Automation
 on:
   workflow_dispatch:
+    inputs:
+      force_publish:
+        description: 'Publish pending post right now (true/false)'
+        required: false
+        default: 'true'
   schedule:
     - cron: '*/15 * * * *'
 permissions:
@@ -23,6 +28,7 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           SMTP_FROM: ${{ secrets.SMTP_FROM }}
           BLOGGER_DRAFT_EMAIL: ${{ secrets.BLOGGER_DRAFT_EMAIL }}
+          FORCE_PUBLISH: ${{ github.event.inputs.force_publish || 'false' }}
         run: python approve_post.py
       - name: Check IST schedule window
         id: time_gate
