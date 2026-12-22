@@ -1,9 +1,8 @@
-import os, json, smtplib, urllib.request, urllib.parse, urllib.error
+import os, json, smtplib, urllib.request, urllib.parse
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from datetime import datetime, timezone, timedelta
-IST = timezone(timedelta(hours=5, minutes=30))
-TODAY = datetime.now(IST).strftime("%Y-%m-%d")
+TODAY = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 TG_TOKEN = os.environ.get("TG_BOT_TOKEN", "").strip()
@@ -13,7 +12,7 @@ DOT, SLASH, NL, LT, GT = chr(46), chr(47), chr(10), chr(60), chr(62)
 HTTPS = "https:" + SLASH + SLASH
 BASE_IMG = HTTPS + "commons" + DOT + "wikimedia" + DOT + "org" + SLASH + "wiki" + SLASH + "Special:FilePath" + SLASH
 AMZ_SEARCH = HTTPS + "www" + DOT + "amazon" + DOT + "in" + SLASH + "s"
-TOPIC_CATALOG = [
+TOPICS = [
     ("breathable pure cotton kurta sets under Rs 999 for humid Indian office commutes", "Cotton-kurta-pant-and-dupatta-set-made-in-khari-print.jpg", "cotton kurta set for women"),
     ("lightweight anti-tarnish everyday jhumkas and studs under Rs 499 for college and work", "Jhumkas.jpg", "anti tarnish jhumka earrings"),
     ("structured canvas and faux-leather tote bags under Rs 999 that fit a tiffin and umbrella", "Cotton_tote_bag.jpg", "structured office tote bag women"),
@@ -29,10 +28,8 @@ TOPIC_CATALOG = [
 ]
 BANNED = ["delve", "tapestry", "testament", "elevate your", "game-changer", "bustling", "realm", "symphony"]
 def load_json(p, d):
-    try:
-        if os.path.exists(p):
-            with open(p, "r", encoding="utf-8") as f: return json.load(f)
-    except Exception: pass
+    if os.path.exists(p):
+        with open(p, "r", encoding="utf-8") as f: return json.load(f)
     return d
 def save_json(p, d):
     with open(p, "w", encoding="utf-8") as f: json.dump(d, f, indent=2, ensure_ascii=False)
@@ -40,8 +37,8 @@ def http_json(url, payload=None, headers=None):
     hdrs = {"User-Agent": "PothigaiEditBot/2.0"}
     if payload is not None: hdrs["Content-Type"] = "application/json"
     if headers: hdrs.update(headers)
-    req = urllib.request.Request(url, data=(json.dumps(payload).encode("utf-8") if payload is not None else None), headers=hdrs)
-    with urllib.request.urlopen(req, timeout=45) as resp: return json.loads(resp.read().decode("utf-8"))
+    body = json.dumps(payload).encode("utf-8") if payload is not None else None
+    with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=hdrs), timeout=45) as r: return json.loads(r.read().decode("utf-8"))
 def extract_json(text):
     c = NL.join(ln for ln in text.strip().splitlines() if not ln.strip().startswith("```")).strip()
     s, e = c.find("{"), c.rfind("}")
@@ -70,20 +67,10 @@ def call_llm_json(prompt, temp=0.5):
                 return extract_json(res["choices"][0]["message"]["content"])
             except Exception as e: print(f"Groq {m}:", e)
     raise RuntimeError("Both Gemini and Groq failed.")
-def pick_topic_and_image(history):
-    used = {x.get("topic", "").lower() for x in history if isinstance(x, dict)}
-    for topic, fn, kw in TOPIC_CATALOG:
-        if topic.lower() not in used: return topic, BASE_IMG + fn + "?width=900", kw
-    topic, fn, kw = TOPIC_CATALOG[len(history) % len(TOPIC_CATALOG)]
-    return f"{topic} ({TODAY})", BASE_IMG + fn + "?width=900", kw
 def clean(t):
     out = str(t)
     for b in BANNED: out = out.replace(b, "").replace(b.capitalize(), "")
     return out.strip()
-def audit_article(topic, art):
-    res = call_llm_json(f"Strict fact-checker for Pothigai Edit (Indian women's lifestyle blog). Audit JSON for '{topic}': {json.dumps(art)}. Verify realistic Indian weather/budget under Rs 999, no fake brand claims or URLs. Return ONLY JSON: score (0-100 int), passed (bool, true ONLY if score==100), reason (1 short sentence).", temp=0.1)
-    sc = int(res.get("score", 0))
-    return sc, bool(res.get("passed", False)) and sc == 100, str(res.get("reason", "Audit done."))
 def send_blogger_email(subject, html_body):
     msg = MIMEMultipart("alternative")
     msg["Subject"], msg["From"], msg["To"] = subject, os.environ["SMTP_FROM"], os.environ["BLOGGER_DRAFT_EMAIL"]
@@ -98,14 +85,13 @@ def main():
     print("Starting Autonomous Pothigai Edit for:", TODAY, flush=True)
     history = load_json("history" + DOT + "json", list())
     if any(isinstance(h, dict) and h.get("date") == TODAY for h in history): return print("Already published today:", TODAY, flush=True)
-    post_num = len(history) + 1
-    topic, img, kw = pick_topic_and_image(history)
-    gp = f"You are Meera Krishnan, editor of Pothigai Edit, a practical Indian women's lifestyle blog. Write a grounded buying guide about: {topic}. Focus on Indian weather, daily commutes, durability, and realistic value under Rs 999. Do NOT invent fake brand names or URLs. Never use: {', '.join(BANNED)}. Return ONLY valid JSON: title, intro, sections (list of 3 objects with heading and body), care_caveat, checklist (list of 4 short strings)."
+    used = {x.get("topic", "").lower() for x in history if isinstance(x, dict)}
+    topic, fn, kw = next(((t, f, k) for t, f, k in TOPICS if t.lower() not in used), TOPICS[len(history) % len(TOPICS)])
+    img, post_num = BASE_IMG + fn + "?width=900", len(history) + 1
+    gp = f"You are Meera Krishnan, editor of Pothigai Edit, a practical Indian women's lifestyle blog. Write a grounded buying guide about: {topic}. Focus on Indian weather, daily commutes, durability, and value under Rs 999. No fake brand names or URLs. Return ONLY JSON: title, intro, sections (list of 3 objects with heading and body), care_caveat, checklist (4 short strings)."
     art = call_llm_json(gp, temp=0.5)
-    score, passed, reason = audit_article(topic, art)
-    if not passed:
-        art = call_llm_json(gp + f" Fix audit: {reason}", temp=0.3)
-        score, passed, reason = audit_article(topic, art)
+    aud = call_llm_json(f"Strict fact-checker for Pothigai Edit. Audit JSON for '{topic}': {json.dumps(art)}. Verify realistic Indian budget under Rs 999, no false claims/URLs. Return ONLY JSON: score (0-100 int), passed (bool, true ONLY if score==100), reason (1 short sentence).", temp=0.1)
+    score, passed, reason = int(aud.get("score", 0)), bool(aud.get("passed", False)) and int(aud.get("score", 0)) == 100, str(aud.get("reason", "Done."))
     title, intro = clean(art.get("title", "Smart Everyday Picks Under Rs 999")), clean(art.get("intro", ""))
     if not passed or len(intro) < 40: return tg_notify(f"[Pothigai Edit] Audit Held #{post_num} ({TODAY}) Score: {score}% - {reason}")
     caveat = clean(art.get("care_caveat", "Check fabric wash tags and return policies before ordering."))
@@ -117,3 +103,6 @@ def main():
     amz_active = bool(AMAZON_TAG and AMAZON_TAG != "yourtag-21")
     if amz_active:
         amz_url = f"{AMZ_SEARCH}?k={urllib.parse.quote_plus(kw)}&tag={urllib.parse.quote_plus(AMAZON_TAG)}"
+        parts.append(f'{LT}div style="margin-top:18px;padding:14px;border:1px solid #e6d5c3;border-radius:8px;text-align:center;"{GT}{LT}a href="{amz_url}" target="_blank" rel="nofollow sponsored noopener" style="display:inline-block;background:#2c3e50;color:#ffffff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;"{GT}Check Top Picks on Amazon India{LT}/a{GT}{LT}p style="font-size:12px;color:#666;margin-top:8px;margin-bottom:0;"{GT}As an Amazon Associate, I earn from qualifying purchases.{LT}/p{GT}{LT}/div{GT}')
+    send_blogger_email(title, NL.join(parts))
+    history.append({"date": TODAY, "post_number": post_num, "title": title, "topic": topic, "audit_score": score, "affiliate": amz_active})
