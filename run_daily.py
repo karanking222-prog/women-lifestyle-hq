@@ -102,3 +102,8 @@ def main():
     send_blogger_email(title, NL.join(parts))
     history.append({"date": TODAY, "post_number": post_num, "title": title, "topic": topic, "audit_score": score, "affiliate": amz_active})
     save_json("history" + DOT + "json", history)
+    save_json("pending_post" + DOT + "json", {"status": "published", "date": TODAY, "title": title, "audit_score": score})
+    tg_notify(f"[Pothigai Edit] Auto-Published Live! (#{post_num}){NL}Headline: {title}{NL}Fact-Check & Audit: {score}% PASS{NL}Amazon Tag: {'Active' if amz_active else 'Off'}")
+    print("Done:", title, flush=True)
+main()
+
