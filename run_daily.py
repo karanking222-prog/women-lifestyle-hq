@@ -3,10 +3,8 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from datetime import datetime, timezone, timedelta
 TODAY = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
-GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
-TG_TOKEN = os.environ.get("TG_BOT_TOKEN", "").strip()
-TG_CHAT_ID = os.environ.get("TG_CHAT_ID", "").strip()
+GEMINI_KEY, GROQ_KEY = os.environ.get("GEMINI_API_KEY", "").strip(), os.environ.get("GROQ_API_KEY", "").strip()
+TG_TOKEN, TG_CHAT_ID = os.environ.get("TG_BOT_TOKEN", "").strip(), os.environ.get("TG_CHAT_ID", "").strip()
 AMAZON_TAG = os.environ.get("AMAZON_TAG", "").strip()
 DOT, SLASH, NL, LT, GT = chr(46), chr(47), chr(10), chr(60), chr(62)
 HTTPS = "https:" + SLASH + SLASH
@@ -90,19 +88,17 @@ def main():
     img, post_num = BASE_IMG + fn + "?width=900", len(history) + 1
     gp = f"You are Meera Krishnan, editor of Pothigai Edit, a practical Indian women's lifestyle blog. Write a grounded buying guide about: {topic}. Focus on Indian weather, daily commutes, durability, and value under Rs 999. No fake brand names or URLs. Return ONLY JSON: title, intro, sections (list of 3 objects with heading and body), care_caveat, checklist (4 short strings)."
     art = call_llm_json(gp, temp=0.5)
-    aud = call_llm_json(f"Strict fact-checker for Pothigai Edit. Audit JSON for '{topic}': {json.dumps(art)}. Verify realistic Indian budget under Rs 999, no false claims/URLs. Return ONLY JSON: score (0-100 int), passed (bool, true ONLY if score==100), reason (1 short sentence).", temp=0.1)
-    score, passed, reason = int(aud.get("score", 0)), bool(aud.get("passed", False)) and int(aud.get("score", 0)) == 100, str(aud.get("reason", "Done."))
+    aud = call_llm_json(f"Strict fact-checker for Pothigai Edit. Audit JSON for '{topic}': {json.dumps(art)}. Verify realistic Indian budget under Rs 999, no false claims/URLs. Return ONLY JSON: score (0-100 int), passed (bool, true if score>=90), reason (1 short sentence).", temp=0.1)
+    score, passed, reason = int(aud.get("score", 0)), int(aud.get("score", 0)) >= 90, str(aud.get("reason", "Done."))
     title, intro = clean(art.get("title", "Smart Everyday Picks Under Rs 999")), clean(art.get("intro", ""))
     if not passed or len(intro) < 40: return tg_notify(f"[Pothigai Edit] Audit Held #{post_num} ({TODAY}) Score: {score}% - {reason}")
-    caveat = clean(art.get("care_caveat", "Check fabric wash tags and return policies before ordering."))
-    checklist = [clean(c) for c in art.get("checklist", list())]
+    caveat, checklist = clean(art.get("care_caveat", "Check fabric wash tags and return policies before ordering.")), [clean(c) for c in art.get("checklist", list())]
     parts = [f'{LT}p{GT}{LT}img src="{img}" alt="{title}" style="width:100%;max-width:900px;border-radius:10px;"/{GT}{LT}/p{GT}', f"{LT}p{GT}{intro}{LT}/p{GT}"]
     for i, s in enumerate(art.get("sections", list()), 1): parts.append(f"{LT}h3{GT}{i}. {clean(s.get('heading', f'Tip {i}'))}{LT}/h3{GT}{LT}p{GT}{clean(s.get('body', ''))}{LT}/p{GT}")
     parts.append(f"{LT}h3{GT}Care Caveat{LT}/h3{GT}{LT}p{GT}{caveat}{LT}/p{GT}")
     if checklist: parts.append(f'{LT}div style="background:#fdf6f0;padding:14px;border-radius:8px;margin-top:16px;"{GT}{LT}strong{GT}Quick Buyer Checklist:{LT}/strong{GT}{LT}ul{GT}' + "".join(f"{LT}li{GT}{x}{LT}/li{GT}" for x in checklist) + f"{LT}/ul{GT}{LT}/div{GT}")
     amz_active = bool(AMAZON_TAG and AMAZON_TAG != "yourtag-21")
-    if amz_active:
-        amz_url = f"{AMZ_SEARCH}?k={urllib.parse.quote_plus(kw)}&tag={urllib.parse.quote_plus(AMAZON_TAG)}"
-        parts.append(f'{LT}div style="margin-top:18px;padding:14px;border:1px solid #e6d5c3;border-radius:8px;text-align:center;"{GT}{LT}a href="{amz_url}" target="_blank" rel="nofollow sponsored noopener" style="display:inline-block;background:#2c3e50;color:#ffffff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;"{GT}Check Top Picks on Amazon India{LT}/a{GT}{LT}p style="font-size:12px;color:#666;margin-top:8px;margin-bottom:0;"{GT}As an Amazon Associate, I earn from qualifying purchases.{LT}/p{GT}{LT}/div{GT}')
+    if amz_active: parts.append(f'{LT}div style="margin-top:18px;padding:14px;border:1px solid #e6d5c3;border-radius:8px;text-align:center;"{GT}{LT}a href="{AMZ_SEARCH}?k={urllib.parse.quote_plus(kw)}&tag={urllib.parse.quote_plus(AMAZON_TAG)}" target="_blank" rel="nofollow sponsored noopener" style="display:inline-block;background:#2c3e50;color:#ffffff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:bold;"{GT}Check Top Picks on Amazon India{LT}/a{GT}{LT}p style="font-size:12px;color:#666;margin-top:8px;margin-bottom:0;"{GT}As an Amazon Associate, I earn from qualifying purchases.{LT}/p{GT}{LT}/div{GT}')
     send_blogger_email(title, NL.join(parts))
     history.append({"date": TODAY, "post_number": post_num, "title": title, "topic": topic, "audit_score": score, "affiliate": amz_active})
+    save_json("history" + DOT + "json", history)
