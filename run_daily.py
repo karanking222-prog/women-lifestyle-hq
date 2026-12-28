@@ -1,9 +1,15 @@
-import os, json, urllib.request, urllib.parse, urllib.error
+import os, json, smtplib, urllib.request, urllib.parse, urllib.error
 from datetime import datetime, timezone, timedelta
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
 IST = timezone(timedelta(hours=5, minutes=30))
 TODAY = datetime.now(IST).strftime("%Y-%m-%d")
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
+SMTP_USER = os.environ.get("SMTP_USER", "").strip()
+SMTP_PASS = os.environ.get("SMTP_PASS", "").strip()
+SMTP_FROM = os.environ.get("SMTP_FROM", "").strip()
+BLOGGER_EMAIL = os.environ.get("BLOGGER_DRAFT_EMAIL", "").strip()
 TG_TOKEN = os.environ.get("TG_BOT_TOKEN", "").strip()
 TG_CHAT_ID = os.environ.get("TG_CHAT_ID", "").strip()
 AMAZON_TAG = os.environ.get("AMAZON_TAG", "").strip()
@@ -59,21 +65,21 @@ def generate_article(topic):
     if GEMINI_KEY:
         try:
             mdata = http_json(HTTPS + "generativelanguage" + DOT + "googleapis" + DOT + "com" + SLASH + "v1beta" + SLASH + "models?key=" + GEMINI_KEY)
-            models = [m["name"].replace("models/", "") for m in mdata.get("models", []) if "generateContent" in m.get("supportedGenerationMethods", []) and "flash" in m["name"].lower()] or ["gemini-2.5-flash", "gemini-2.0-flash"]
+            models = [m["name"].replace("models/", "") for m in mdata.get("models",) if "generateContent" in m.get("supportedGenerationMethods",) and "flash" in m["name"].lower()] or ["gemini-2.5-flash", "gemini-2.0-flash"]
             for m in models[:3]:
                 try:
                     res = http_json(HTTPS + "generativelanguage" + DOT + "googleapis" + DOT + "com" + SLASH + "v1beta" + SLASH + "models" + SLASH + m + ":generateContent?key=" + GEMINI_KEY, {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.7}})
-                    return extract_json(res["candidates"][0]["content"]["parts"][0]["text"])
+                    return extract_json(res["candidates"]["content"]["parts"]["text"])
                 except Exception as e: print(f"Gemini {m} error:", e)
         except Exception as e: print("Gemini list error:", e)
     if GROQ_KEY:
         try:
             mres = http_json(HTTPS + "api" + DOT + "groq" + DOT + "com" + SLASH + "openai" + SLASH + "v1" + SLASH + "models", headers={"Authorization": "Bearer " + GROQ_KEY})
-            models = [m["id"] for m in mres.get("data", []) if any(k in m["id"].lower() for k in ["llama", "gemma", "qwen", "mixtral"]) and "guard" not in m["id"].lower() and "whisper" not in m["id"].lower()]
+            models = [m["id"] for m in mres.get("data",) if any(k in m["id"].lower() for k in ["llama", "gemma", "qwen", "mixtral"]) and "guard" not in m["id"].lower() and "whisper" not in m["id"].lower()]
             for m in models[:3]:
                 try:
                     res = http_json(HTTPS + "api" + DOT + "groq" + DOT + "com" + SLASH + "openai" + SLASH + "v1" + SLASH + "chat" + SLASH + "completions", {"model": m, "messages": [{"role": "user", "content": prompt}], "temperature": 0.7}, headers={"Authorization": "Bearer " + GROQ_KEY})
-                    return extract_json(res["choices"][0]["message"]["content"])
+                    return extract_json(res["choices"]["message"]["content"])
                 except Exception as e: print(f"Groq {m} error:", e)
         except Exception as e: print("Groq list error:", e)
     raise RuntimeError("Both Gemini and Groq failed.")
@@ -82,24 +88,24 @@ def clean(t):
     for b in BANNED: out = out.replace(b, "").replace(b.capitalize(), "")
     return out.strip()
 def main():
-    print("Starting Pothigai Edit for:", TODAY)
-    history = load_json("history.json", [])
+    print("Starting Pothigai Edit Auto-Publish for:", TODAY)
+    history = load_json("history.json",)
+    if not isinstance(history, list): history = []
     if any(isinstance(h, dict) and h.get("date") == TODAY for h in history):
-        print("Already logged today:", TODAY)
+        print("Already published today:", TODAY)
         return
-    post_num = len(history) + 1
     topic, img = pick_topic_and_image(history)
     art = generate_article(topic)
     title, intro = clean(art.get("title", "Smart Everyday Picks Under Rs 999")), clean(art.get("intro", ""))
     amz_q = clean(art.get("amazon_query", topic[:40]))
     caveat = clean(art.get("care_caveat", "Check fabric wash tags and return policies before ordering."))
-    checklist = [clean(c) for c in art.get("checklist", [])]
+    checklist = [clean(c) for c in art.get("checklist",)]
     parts = [f'<p><img src="{img}" alt="{title}" style="width:100%;max-width:900px;border-radius:10px;"/></p>', f"<p>{intro}</p>"]
     if AMAZON_TAG:
         amz_url = HTTPS + "www" + DOT + "amazon" + DOT + "in" + SLASH + "s?k=" + urllib.parse.quote_plus(amz_q) + "&tag=" + urllib.parse.quote_plus(AMAZON_TAG)
-        parts.append(f'<p style="font-size:12px;color:#666;font-style:italic;">Disclosure: As an Amazon Associate, Pothigai Edit earns from qualifying purchases at no extra cost to you.</p>')
+        parts.append('<p style="font-size:12px;color:#666;font-style:italic;">Disclosure: As an Amazon Associate, Pothigai Edit earns from qualifying purchases at no extra cost to you.</p>')
         parts.append(f'<p style="margin:16px 0;"><a href="{amz_url}" target="_blank" rel="nofollow sponsored noopener" style="display:inline-block;background:#ff9900;color:#111;font-weight:bold;padding:12px 20px;border-radius:6px;text-decoration:none;">Check Current Prices on Amazon India &rarr;</a></p>')
-    for i, s in enumerate(art.get("sections", []), 1):
+    for i, s in enumerate(art.get("sections",), 1):
         parts.append(f"<h3>{i}. {clean(s.get('heading', f'Tip {i}'))}</h3><p>{clean(s.get('body', ''))}</p>")
     parts.append(f"<h3>Care Caveat</h3><p>{caveat}</p>")
     if checklist:
@@ -107,9 +113,23 @@ def main():
     if AMAZON_TAG:
         amz_url = HTTPS + "www" + DOT + "amazon" + DOT + "in" + SLASH + "s?k=" + urllib.parse.quote_plus(amz_q) + "&tag=" + urllib.parse.quote_plus(AMAZON_TAG)
         parts.append(f'<p style="margin:18px 0;"><a href="{amz_url}" target="_blank" rel="nofollow sponsored noopener" style="display:inline-block;background:#ff9900;color:#111;font-weight:bold;padding:12px 20px;border-radius:6px;text-decoration:none;">Browse Top Rated Picks Under Rs 999 on Amazon India &rarr;</a></p>')
-    msg = f"Pothigai Edit Post #{post_num} Draft ({TODAY})" + NL + "Headline: " + title + NL + f"Amazon Tag Active: {bool(AMAZON_TAG)}" + NL + "Reply YES to publish!"
-    res = http_json(HTTPS + "api" + DOT + "telegram" + DOT + "org" + SLASH + "bot" + TG_TOKEN + SLASH + "sendMessage", {"chat_id": TG_CHAT_ID, "text": msg})
-    msg_id = res.get("result", {}).get("message_id", 0)
-    save_json("pending_post.json", {"status": "pending", "date": TODAY, "post_number": post_num, "topic": topic, "title": title, "image_url": img, "html_body": NL.join(parts), "prompt_message_id": msg_id})
-    print(f"Sent Telegram preview for Post #{post_num}:", msg_id)
+    html_body = NL.join(parts)
+    em = MIMEMultipart("alternative")
+    em["Subject"] = title
+    em["From"] = SMTP_FROM
+    em["To"] = BLOGGER_EMAIL
+    em.attach(MIMEText(html_body, "html", "utf-8"))
+    with smtplib.SMTP("smtp-relay" + DOT + "brevo" + DOT + "com", 587, timeout=30) as srv:
+        srv.starttls()
+        srv.login(SMTP_USER, SMTP_PASS)
+        srv.sendmail(SMTP_FROM, [BLOGGER_EMAIL], em.as_string())
+    history.append({"date": TODAY, "topic": topic, "title": title, "image_url": img})
+    save_json("history.json", history)
+    save_json("pending_post.json", {"status": "published", "date": TODAY, "title": title, "image_url": img})
+    amz_dash = HTTPS + "affiliate-program" + DOT + "amazon" + DOT + "in" + SLASH + "home"
+    cue_dash = HTTPS + "www" + DOT + "cuelinks" + DOT + "com" + SLASH + "dashboard"
+    ads_dash = HTTPS + "adsense" + DOT + "google" + DOT + "com"
+    report = "Pothigai Edit Auto-Report (" + TODAY + ")" + NL + "Headline - " + title + NL + "Total Posts - " + str(len(history)) + NL + "Amazon Tag - " + (AMAZON_TAG or "Not Set") + NL + "Amazon - " + amz_dash + NL + "Cuelinks - " + cue_dash + NL + "AdSense - " + ads_dash
+    http_json(HTTPS + "api" + DOT + "telegram" + DOT + "org" + SLASH + "bot" + TG_TOKEN + SLASH + "sendMessage", {"chat_id": TG_CHAT_ID, "text": report})
+    print("Auto-published and sent daily report for:", TODAY)
 main()
