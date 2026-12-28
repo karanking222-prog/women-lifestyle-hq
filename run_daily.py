@@ -65,21 +65,21 @@ def generate_article(topic):
     if GEMINI_KEY:
         try:
             mdata = http_json(HTTPS + "generativelanguage" + DOT + "googleapis" + DOT + "com" + SLASH + "v1beta" + SLASH + "models?key=" + GEMINI_KEY)
-            models = [m["name"].replace("models/", "") for m in mdata.get("models",) if "generateContent" in m.get("supportedGenerationMethods",) and "flash" in m["name"].lower()] or ["gemini-2.5-flash", "gemini-2.0-flash"]
+            models = [m["name"].replace("models/", "") for m in mdata.get("models", list()) if "generateContent" in m.get("supportedGenerationMethods", list()) and "flash" in m["name"].lower()] or ["gemini-2.5-flash", "gemini-2.0-flash"]
             for m in models[:3]:
                 try:
                     res = http_json(HTTPS + "generativelanguage" + DOT + "googleapis" + DOT + "com" + SLASH + "v1beta" + SLASH + "models" + SLASH + m + ":generateContent?key=" + GEMINI_KEY, {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.7}})
-                    return extract_json(res["candidates"]["content"]["parts"]["text"])
+                    return extract_json(res["candidates"][0]["content"]["parts"][0]["text"])
                 except Exception as e: print(f"Gemini {m} error:", e)
         except Exception as e: print("Gemini list error:", e)
     if GROQ_KEY:
         try:
             mres = http_json(HTTPS + "api" + DOT + "groq" + DOT + "com" + SLASH + "openai" + SLASH + "v1" + SLASH + "models", headers={"Authorization": "Bearer " + GROQ_KEY})
-            models = [m["id"] for m in mres.get("data",) if any(k in m["id"].lower() for k in ["llama", "gemma", "qwen", "mixtral"]) and "guard" not in m["id"].lower() and "whisper" not in m["id"].lower()]
+            models = [m["id"] for m in mres.get("data", list()) if any(k in m["id"].lower() for k in ["llama", "gemma", "qwen", "mixtral"]) and "guard" not in m["id"].lower() and "whisper" not in m["id"].lower()]
             for m in models[:3]:
                 try:
                     res = http_json(HTTPS + "api" + DOT + "groq" + DOT + "com" + SLASH + "openai" + SLASH + "v1" + SLASH + "chat" + SLASH + "completions", {"model": m, "messages": [{"role": "user", "content": prompt}], "temperature": 0.7}, headers={"Authorization": "Bearer " + GROQ_KEY})
-                    return extract_json(res["choices"]["message"]["content"])
+                    return extract_json(res["choices"][0]["message"]["content"])
                 except Exception as e: print(f"Groq {m} error:", e)
         except Exception as e: print("Groq list error:", e)
     raise RuntimeError("Both Gemini and Groq failed.")
@@ -89,8 +89,8 @@ def clean(t):
     return out.strip()
 def main():
     print("Starting Pothigai Edit Auto-Publish for:", TODAY)
-    history = load_json("history.json",)
-    if not isinstance(history, list): history = []
+    history = load_json("history.json", list())
+    if not isinstance(history, list): history = list()
     if any(isinstance(h, dict) and h.get("date") == TODAY for h in history):
         print("Already published today:", TODAY)
         return
@@ -99,13 +99,13 @@ def main():
     title, intro = clean(art.get("title", "Smart Everyday Picks Under Rs 999")), clean(art.get("intro", ""))
     amz_q = clean(art.get("amazon_query", topic[:40]))
     caveat = clean(art.get("care_caveat", "Check fabric wash tags and return policies before ordering."))
-    checklist = [clean(c) for c in art.get("checklist",)]
+    checklist = [clean(c) for c in art.get("checklist", list())]
     parts = [f'<p><img src="{img}" alt="{title}" style="width:100%;max-width:900px;border-radius:10px;"/></p>', f"<p>{intro}</p>"]
     if AMAZON_TAG:
         amz_url = HTTPS + "www" + DOT + "amazon" + DOT + "in" + SLASH + "s?k=" + urllib.parse.quote_plus(amz_q) + "&tag=" + urllib.parse.quote_plus(AMAZON_TAG)
         parts.append('<p style="font-size:12px;color:#666;font-style:italic;">Disclosure: As an Amazon Associate, Pothigai Edit earns from qualifying purchases at no extra cost to you.</p>')
         parts.append(f'<p style="margin:16px 0;"><a href="{amz_url}" target="_blank" rel="nofollow sponsored noopener" style="display:inline-block;background:#ff9900;color:#111;font-weight:bold;padding:12px 20px;border-radius:6px;text-decoration:none;">Check Current Prices on Amazon India &rarr;</a></p>')
-    for i, s in enumerate(art.get("sections",), 1):
+    for i, s in enumerate(art.get("sections", list()), 1):
         parts.append(f"<h3>{i}. {clean(s.get('heading', f'Tip {i}'))}</h3><p>{clean(s.get('body', ''))}</p>")
     parts.append(f"<h3>Care Caveat</h3><p>{caveat}</p>")
     if checklist:
